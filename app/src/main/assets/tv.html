@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panzane Quiz · TV</title>
+<style>
+  :root { --bg:#14112B; --surface:#221D45; --buzz:#FF4D5E; --accent:#FFC83D; --good:#3DDC97; --muted:#A9A3D1; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; overflow:hidden; background:var(--bg); color:#fff;
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; cursor:none; }
+  /* Tailles en vw/vh pour s'adapter à toutes les TV */
+  body { display:flex; padding:4vh 4vw; gap:3vw; }
+  .hidden { display:none !important; }
+  .muted { color:var(--muted); }
+  h1 { color:var(--accent); font-size:6vw; margin:0; font-weight:900; letter-spacing:-.02em; }
+
+  /* Salon */
+  #lobby { flex:1; display:flex; align-items:center; gap:5vw; }
+  #lobby .left { flex:1; }
+  #lobby .qr { background:#fff; padding:1.5vw; border-radius:2vw; width:30vw; height:30vw; }
+  #lobby .qr img { width:100%; height:100%; display:block; }
+  #lobby .url { font-size:2.4vw; margin-top:2vh; color:var(--accent); font-weight:700; }
+  .chips { display:flex; flex-wrap:wrap; gap:1vw; margin-top:4vh; }
+  .chip { background:var(--surface); padding:1vh 1.6vw; border-radius:99px; font-size:2.2vw; font-weight:700; }
+  .chip.off { opacity:.4; }
+
+  /* Question */
+  #game { flex:1; display:flex; flex-direction:column; min-width:0; }
+  #game .num { font-size:2.2vw; color:var(--muted); font-weight:700; }
+  #game .text { font-size:4.2vw; font-weight:800; line-height:1.2; margin-top:3vh; }
+  #game .bottom { margin-top:auto; display:flex; flex-direction:column; gap:2vh; }
+  .banner { font-size:4.5vw; font-weight:900; padding:2.5vh 3vw; border-radius:2vw; text-align:center; }
+  .banner.open { background:var(--surface); color:var(--muted); font-size:3vw; animation:pulse 1.6s ease-in-out infinite; }
+  .banner.buzz { background:var(--buzz); color:#fff; animation:pop .35s ease-out; }
+  .banner.found { background:var(--good); color:var(--bg); }
+  .banner.none { background:var(--surface); color:var(--muted); }
+  .answer { background:var(--surface); border-radius:2vw; padding:2.5vh 3vw; animation:pop .35s ease-out; }
+  .answer .label { color:var(--muted); font-size:1.8vw; }
+  .answer .value { color:var(--good); font-size:4.5vw; font-weight:900; }
+  .locked { color:var(--muted); font-size:1.8vw; }
+  @keyframes pop { from { transform:scale(.85); opacity:0 } to { transform:scale(1); opacity:1 } }
+  @keyframes pulse { 50% { opacity:.6 } }
+
+  /* Scores */
+  #scores { width:24vw; background:var(--surface); border-radius:2vw; padding:3vh 2vw; align-self:stretch; }
+  #scores h2 { margin:0 0 2vh; font-size:2.2vw; color:var(--muted); }
+  ol { list-style:none; margin:0; padding:0; }
+  ol li { display:flex; justify-content:space-between; font-size:2.3vw; padding:1vh 0; font-weight:700; }
+  ol li span:last-child { color:var(--accent); }
+
+  /* Fin */
+  #finished { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; }
+  #finished ol { width:50vw; margin-top:4vh; }
+  #finished li { font-size:3.4vw; padding:1.4vh 2vw; border-radius:1.5vw; }
+  #finished li:first-child { background:var(--accent); color:var(--bg); }
+  #finished li:first-child span:last-child { color:var(--bg); }
+
+  #overlay { position:fixed; inset:0; background:rgba(20,17,43,.9); display:flex; align-items:center; justify-content:center;
+    font-size:3vw; color:var(--muted); z-index:10; }
+</style>
+</head>
+<body>
+<section id="lobby" class="hidden">
+  <div class="left">
+    <h1>Panzane Quiz</h1>
+    <p class="muted" style="font-size:2.6vw">Scannez le QR code avec votre téléphone pour rejoindre la partie</p>
+    <div class="url" id="url"></div>
+    <div class="chips" id="chips"></div>
+  </div>
+  <div class="qr"><img id="qr" alt="QR code"></div>
+</section>
+
+<section id="game" class="hidden">
+  <div class="num" id="num"></div>
+  <div class="text" id="qText"></div>
+  <div class="bottom">
+    <div class="answer hidden" id="answer"><div class="label">Réponse</div><div class="value" id="answerValue"></div></div>
+    <div class="banner" id="banner"></div>
+    <div class="locked" id="locked"></div>
+  </div>
+</section>
+
+<aside id="scores" class="hidden"><h2>Scores</h2><ol id="scoreList"></ol></aside>
+
+<section id="finished" class="hidden">
+  <h1>Classement final</h1>
+  <ol id="podium"></ol>
+</section>
+
+<div id="overlay">Connexion au téléphone hôte…</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// Médaille seulement pour un joueur qui a marqué
+const medal = (i, score) => (score > 0 && ['🥇', '🥈', '🥉'][i]) || (i + 1) + '.';
+
+$('url').textContent = `${location.host}`;
+$('qr').src = '/qr.svg';
+
+function connect() {
+  const ws = new WebSocket(`ws://${location.host}/ws/tv`);
+  ws.onopen = () => $('overlay').classList.add('hidden');
+  ws.onmessage = e => { const m = JSON.parse(e.data); if (m.type === 'tv') render(m); };
+  ws.onclose = () => {
+    $('overlay').textContent = 'Connexion perdue avec le téléphone hôte… reconnexion';
+    $('overlay').classList.remove('hidden');
+    setTimeout(connect, 1500);
+  };
+}
+
+function only(...ids) { ['lobby', 'game', 'scores', 'finished'].forEach(s => $(s).classList.toggle('hidden', !ids.includes(s))); }
+
+function render(v) {
+  if (v.phase === 'lobby') {
+    only('lobby');
+    $('chips').innerHTML = v.players.map(p => `<span class="chip ${p.connected ? '' : 'off'}">${esc(p.name)}</span>`).join('');
+    return;
+  }
+  if (v.phase === 'finished') {
+    only('finished');
+    $('podium').innerHTML = v.ranking.map((r, i) => `<li><span>${medal(i, r.score)} ${esc(r.name)}</span><span>${r.score}</span></li>`).join('');
+    return;
+  }
+  only('game', 'scores');
+  $('num').textContent = `Question ${v.questionNumber} / ${v.totalQuestions}`;
+  $('qText').textContent = v.question || '';
+  $('answer').classList.toggle('hidden', !v.answer);
+  $('answerValue').textContent = v.answer || '';
+  const banner = $('banner');
+  if (v.phase === 'answer') {
+    banner.className = 'banner ' + (v.foundBy ? 'found' : 'none');
+    banner.textContent = v.foundBy ? `✅ ${v.foundBy} a trouvé !` : 'Personne n\'a trouvé';
+  } else if (v.buzzerName) {
+    banner.className = 'banner buzz';
+    banner.textContent = `🔔 ${v.buzzerName}`;
+  } else {
+    banner.className = 'banner open';
+    banner.textContent = 'Buzzers ouverts !';
+  }
+  $('locked').textContent = v.phase === 'question' && v.lockedOut.length ? `Bloqués : ${v.lockedOut.join(', ')}` : '';
+  $('scoreList').innerHTML = v.ranking.map((r, i) => `<li><span>${medal(i, r.score)} ${esc(r.name)}</span><span>${r.score}</span></li>`).join('');
+}
+
+connect();
+</script>
+</body>
+</html>

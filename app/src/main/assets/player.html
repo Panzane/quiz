@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#14112B">
+<title>Panzane Quiz</title>
+<style>
+  :root { --bg:#14112B; --surface:#221D45; --buzz:#FF4D5E; --accent:#FFC83D; --good:#3DDC97; --bad:#FF6B6B; --muted:#A9A3D1; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; height:100%; background:var(--bg); color:#fff;
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; overscroll-behavior:none; }
+  body { display:flex; flex-direction:column; padding:max(16px,env(safe-area-inset-top)) 18px max(16px,env(safe-area-inset-bottom)); user-select:none; -webkit-user-select:none; }
+  .hidden { display:none !important; }
+  header { display:flex; justify-content:space-between; align-items:center; color:var(--muted); font-size:15px; min-height:24px; }
+  header b { color:var(--accent); }
+  main { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; gap:16px; }
+  h1 { color:var(--accent); font-size:34px; margin:0; font-weight:900; }
+  .muted { color:var(--muted); }
+  input { width:100%; max-width:340px; font-size:22px; padding:14px 16px; border-radius:14px; border:2px solid var(--surface);
+    background:var(--surface); color:#fff; outline:none; text-align:center; }
+  input:focus { border-color:var(--accent); }
+  button.main { width:100%; max-width:340px; font-size:20px; font-weight:800; padding:16px; border:0; border-radius:14px;
+    background:var(--accent); color:var(--bg); }
+  button.main:disabled { opacity:.4; }
+  .error { color:var(--bad); min-height:1.3em; }
+  .question { font-size:20px; font-weight:600; line-height:1.3; max-width:520px; }
+  #buzzer { width:min(78vw,52vh); aspect-ratio:1; border-radius:50%; border:0; font-size:44px; font-weight:900; color:#fff;
+    background:radial-gradient(circle at 35% 30%, #ff8592, var(--buzz) 55%, #b8202f); touch-action:manipulation;
+    box-shadow:0 14px 0 #8f1622, 0 18px 40px rgba(255,77,94,.45); transition:transform .06s, box-shadow .06s; }
+  #buzzer.down { transform:translateY(10px); box-shadow:0 4px 0 #8f1622, 0 6px 20px rgba(255,77,94,.35); }
+  #buzzer:disabled { background:var(--surface); color:var(--muted); box-shadow:none; }
+  .status { font-size:26px; font-weight:800; min-height:1.3em; }
+  .status.you { color:var(--buzz); font-size:34px; }
+  .answer { background:var(--surface); border-radius:16px; padding:14px 22px; }
+  .answer .value { color:var(--good); font-size:26px; font-weight:800; }
+  ol { list-style:none; padding:0; margin:0; width:100%; max-width:380px; }
+  ol li { display:flex; justify-content:space-between; padding:10px 14px; border-radius:12px; font-size:20px; }
+  ol li.you { background:var(--surface); font-weight:800; }
+  ol li span:last-child { color:var(--accent); font-weight:800; }
+  #overlay { position:fixed; inset:0; background:rgba(20,17,43,.88); display:flex; align-items:center; justify-content:center;
+    font-size:20px; color:var(--muted); z-index:10; }
+</style>
+</head>
+<body>
+<header><span id="who"></span><span id="score"></span></header>
+
+<!-- Inscription -->
+<main id="join" class="hidden">
+  <h1>Panzane Quiz</h1>
+  <p class="muted">Entre ton prénom pour rejoindre la partie</p>
+  <input id="name" maxlength="16" autocomplete="given-name" placeholder="Prénom" enterkeyhint="go">
+  <div class="error" id="joinError"></div>
+  <button class="main" id="joinBtn">Rejoindre</button>
+</main>
+
+<!-- Salon -->
+<main id="lobby" class="hidden">
+  <h1>C'est noté !</h1>
+  <p class="muted">Regarde la TV : la partie va bientôt commencer.</p>
+</main>
+
+<!-- Question -->
+<main id="question" class="hidden">
+  <div class="question" id="qText"></div>
+  <button id="buzzer">BUZZ</button>
+  <div class="status" id="qStatus"></div>
+  <div class="answer hidden" id="qAnswer"><div class="muted">Réponse</div><div class="value" id="qAnswerValue"></div></div>
+</main>
+
+<!-- Fin de partie -->
+<main id="finished" class="hidden">
+  <h1>Classement</h1>
+  <ol id="ranking"></ol>
+</main>
+
+<div id="overlay">Connexion…</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const screens = ['join', 'lobby', 'question', 'finished'];
+const TOKEN_KEY = 'panzaneQuizToken', NAME_KEY = 'panzaneQuizName';
+let ws = null, view = null, welcomed = false, buzzSent = false;
+
+function show(id) { screens.forEach(s => $(s).classList.toggle('hidden', s !== id)); }
+
+function connect() {
+  ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onopen = () => {
+    $('overlay').classList.add('hidden');
+    const token = localStorage.getItem(TOKEN_KEY);
+    if (token) send({ type: 'join', name: localStorage.getItem(NAME_KEY) || '', token });
+    else if (!welcomed) { show('join'); $('name').value = localStorage.getItem(NAME_KEY) || ''; }
+  };
+  ws.onmessage = e => handle(JSON.parse(e.data));
+  ws.onclose = () => {
+    $('overlay').textContent = 'Connexion perdue… reconnexion';
+    $('overlay').classList.remove('hidden');
+    setTimeout(connect, 1500);
+  };
+}
+
+function send(msg) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg)); }
+
+function handle(m) {
+  switch (m.type) {
+    case 'ping': send({ type: 'pong', id: m.id }); break;
+    case 'welcome':
+      welcomed = true;
+      localStorage.setItem(TOKEN_KEY, m.token);
+      break;
+    case 'rejected':
+      // Jeton périmé (nouvelle partie) : on repart de l'inscription
+      if (localStorage.getItem(TOKEN_KEY) && !welcomed) localStorage.removeItem(TOKEN_KEY);
+      show('join');
+      $('joinError').textContent = m.reason;
+      $('joinBtn').disabled = false;
+      break;
+    case 'kicked':
+      localStorage.removeItem(TOKEN_KEY);
+      welcomed = false; view = null;
+      $('who').textContent = ''; $('score').textContent = '';
+      show('join');
+      $('joinError').textContent = "L'hôte t'a retiré de la partie.";
+      break;
+    case 'state': render(m); break;
+  }
+}
+
+function render(v) {
+  const prev = view; view = v;
+  $('who').textContent = v.name;
+  $('score').innerHTML = `<b>${v.score}</b> pt${v.score > 1 ? 's' : ''}`;
+  if (v.phase === 'lobby') { show('lobby'); return; }
+  if (v.phase === 'finished') {
+    show('finished');
+    $('ranking').innerHTML = v.ranking.map((r, i) =>
+      `<li class="${r.isYou ? 'you' : ''}"><span>${(r.score > 0 && ['🥇','🥈','🥉'][i]) || (i + 1) + '.'} ${esc(r.name)}</span><span>${r.score}</span></li>`).join('');
+    return;
+  }
+  show('question');
+  if (!prev || prev.questionNumber !== v.questionNumber || prev.phase !== v.phase || !v.canBuzz) buzzSent = false;
+  $('qText').textContent = v.question ? `${v.questionNumber}/${v.totalQuestions} · ${v.question}` : '';
+  const b = $('buzzer'), st = $('qStatus');
+  b.disabled = !v.canBuzz || buzzSent;
+  b.classList.toggle('hidden', v.phase === 'answer');
+  st.className = 'status';
+  if (v.phase === 'answer') {
+    st.textContent = v.foundBy ? (v.foundBy === v.name ? '🎉 Bien joué !' : `✅ ${v.foundBy} a trouvé`) : 'Personne n\'a trouvé';
+  } else if (v.youBuzzed) {
+    st.textContent = 'À toi ! Réponds à voix haute'; st.classList.add('you');
+    b.textContent = '🔔';
+  } else if (v.buzzerName) {
+    st.textContent = `${v.buzzerName} a la main`; b.textContent = 'BUZZ';
+  } else if (v.lockedOut) {
+    st.textContent = 'Raté ! Tu es bloqué pour cette question'; b.textContent = '🔒';
+  } else {
+    st.textContent = ''; b.textContent = 'BUZZ';
+  }
+  $('qAnswer').classList.toggle('hidden', !v.answer);
+  $('qAnswerValue').textContent = v.answer || '';
+  if (v.youBuzzed && !(prev && prev.youBuzzed) && navigator.vibrate) navigator.vibrate([80, 60, 80]);
+}
+
+function esc(s) { return s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+function join() {
+  const name = $('name').value.trim();
+  if (!name) { $('joinError').textContent = 'Entre ton prénom.'; return; }
+  localStorage.setItem(NAME_KEY, name);
+  $('joinError').textContent = '';
+  $('joinBtn').disabled = true;
+  send({ type: 'join', name });
+  setTimeout(() => { $('joinBtn').disabled = false; }, 2000);
+}
+$('joinBtn').onclick = join;
+$('name').onkeydown = e => { if (e.key === 'Enter') join(); };
+
+// Le buzz part dès que le doigt touche l'écran (pas au relâchement) pour gagner quelques millisecondes
+const buzzer = $('buzzer');
+buzzer.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  if (buzzer.disabled) return;
+  send({ type: 'buzz' });
+  buzzSent = true;
+  buzzer.classList.add('down');
+  buzzer.disabled = true;
+  if (navigator.vibrate) navigator.vibrate(40);
+  // Filet de sécurité : si aucune réponse n'arrive, le bouton redevient utilisable
+  setTimeout(() => { if (buzzSent) { buzzSent = false; if (view) render(view); } }, 3000);
+});
+['pointerup', 'pointercancel', 'pointerleave'].forEach(t => buzzer.addEventListener(t, () => buzzer.classList.remove('down')));
+document.addEventListener('contextmenu', e => e.preventDefault());
+
+connect();
+</script>
+</body>
+</html>
