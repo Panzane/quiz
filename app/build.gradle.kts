@@ -18,8 +18,23 @@ android {
         versionName = "0.1.0"
     }
 
+    // Clé de signature hors du dépôt, dans ~/.gradle/gradle.properties
+    // (ou variables ORG_GRADLE_PROJECT_*). Sans elle, la version release n'est pas signée.
+    val releaseKeystore = providers.gradleProperty("PANZANEQUIZ_KEYSTORE").orNull
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storePassword = providers.gradleProperty("PANZANEQUIZ_KEYSTORE_PASSWORD").get()
+                keyAlias = providers.gradleProperty("PANZANEQUIZ_KEY_ALIAS").get()
+                keyPassword = providers.gradleProperty("PANZANEQUIZ_KEY_PASSWORD").get()
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
