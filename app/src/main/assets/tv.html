@@ -96,7 +96,7 @@ const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&
 // Médaille seulement pour un joueur qui a marqué
 const medal = (i, score) => (score > 0 && ['🥇', '🥈', '🥉'][i]) || (i + 1) + '.';
 
-$('url').textContent = `${location.host}`;
+$('url').textContent = `http://${location.host}/`;
 $('qr').src = '/qr.svg';
 
 function connect() {

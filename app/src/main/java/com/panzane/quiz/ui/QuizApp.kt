@@ -142,7 +142,10 @@ private fun LobbyScreen(state: GameState, game: QuizGame, onRetry: () -> Unit) {
             InfoCard {
                 Text("📺  Sur la TV, ouvre le navigateur à l'adresse :", color = QuizColors.Muted)
                 Spacer(Modifier.height(6.dp))
-                Text("${address.removePrefix("http://")}/tv", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = QuizColors.Accent)
+                // « http:// » en entier : sinon certains navigateurs tentent https:// (ERR_SSL_PROTOCOL_ERROR)
+                Text("$address/tv", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = QuizColors.Accent)
+                Spacer(Modifier.height(6.dp))
+                Text("Tape bien « http:// » au début, pas « https:// ».", color = QuizColors.Muted, fontSize = 14.sp)
             }
             Spacer(Modifier.height(12.dp))
             InfoCard {
