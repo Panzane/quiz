@@ -59,6 +59,10 @@ enum class Phase {
     @SerialName("finished") FINISHED,
 }
 
+/** Extrait de blindtest joué par la TV ; [key] change à chaque question. */
+@Serializable
+data class AudioView(val url: String, val key: Int, val playing: Boolean)
+
 /** Chrono de la question : la page le fait défiler elle-même à partir de [leftMs] quand [running]. */
 @Serializable
 data class TimerView(val totalMs: Long, val leftMs: Long, val running: Boolean)
@@ -76,6 +80,12 @@ data class PlayerView(
     val questionNumber: Int = 0,
     val totalQuestions: Int = 0,
     val question: String? = null,
+    /** Catégorie de la question, ex. « 🎬 Films en consonnes ». */
+    val category: String? = null,
+    /** Indice affiché en grand (titre en consonnes). */
+    val clue: String? = null,
+    /** Image servie par le téléphone hôte (drapeau, forme de pays). */
+    val image: String? = null,
     val canBuzz: Boolean = false,
     /** Joueur qui a la main après un buzz. */
     val buzzerName: String? = null,
@@ -103,6 +113,10 @@ data class TvView(
     val questionNumber: Int = 0,
     val totalQuestions: Int = 0,
     val question: String? = null,
+    val category: String? = null,
+    val clue: String? = null,
+    val image: String? = null,
+    val audio: AudioView? = null,
     val buzzerName: String? = null,
     val lockedOut: List<String> = emptyList(),
     val answer: String? = null,
