@@ -26,15 +26,13 @@ data class Question(
 /** Un morceau de blindtest, avec son extrait (lien valable environ 15 minutes). */
 data class Song(val id: Long, val title: String, val artist: String, val preview: String)
 
-/** Titre d'un film réduit à ses consonnes : « Le Roi lion » -> « L R LN ». */
+/** Titre d'un film réduit à ses consonnes, sans espaces : « Le Roi lion » -> « LRLN ». */
 fun consonants(title: String): String {
     val plain = Normalizer.normalize(title, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
         .replace("œ", "oe").replace("Œ", "OE").replace("æ", "ae").replace("Æ", "AE")
     return plain.uppercase()
         .replace(Regex("[AEIOUY]"), "")
-        .replace(Regex("[^A-Z0-9]+"), " ")
-        .trim()
-        .replace(Regex(" +"), " ")
+        .replace(Regex("[^A-Z0-9]+"), "")
 }
 
 object QuestionBank {

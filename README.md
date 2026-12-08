@@ -14,7 +14,7 @@ Quiz multijoueur sur TV : les questions s'affichent sur la télé, chaque joueur
 Le MJ coche les catégories de la partie ; les questions sont réparties entre elles puis mélangées.
 
 - 🧠 **Culture générale** : une centaine de questions.
-- 🎬 **Films en consonnes** : le titre d'un film sans ses voyelles (« JRSSC PRK »).
+- 🎬 **Films en consonnes** : le titre d'un film sans ses voyelles ni ses espaces (« JRSSCPRK »).
 - 🏳️ **Drapeaux** et 🗺️ **Formes de pays** : environ 120 pays connus.
 - 🎵 **Blindtest** : extraits de 30 s de Deezer, joués par la TV (appuyer une fois sur OK sur la page TV pour autoriser le son).
   Thèmes : tubes du moment, années 80 à 2010, variété française, rap français, rock, Disney. Trouver le titre ou l'artiste suffit.
