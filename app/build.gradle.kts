@@ -14,8 +14,8 @@ android {
         // Fonctionne d'Android 8 jusqu'aux versions récentes (Android 17 compris)
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.2.0"
     }
 
     // Clé de signature hors du dépôt, dans ~/.gradle/gradle.properties

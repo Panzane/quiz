@@ -16,8 +16,8 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
     val state = game.state
     private var server: QuizServer? = null
 
-    fun createGame(hostName: String) {
-        game.createGame(hostName)
+    fun createGame(timerSeconds: Int, questionCount: Int) {
+        game.createGame(timerSeconds, questionCount)
         QuizHostService.start(getApplication())
         viewModelScope.launch(Dispatchers.IO) { startServer() }
     }
