@@ -59,6 +59,10 @@ enum class Phase {
     @SerialName("finished") FINISHED,
 }
 
+/** Chrono de la question : la page le fait défiler elle-même à partir de [leftMs] quand [running]. */
+@Serializable
+data class TimerView(val totalMs: Long, val leftMs: Long, val running: Boolean)
+
 @Serializable
 data class RankEntry(val name: String, val score: Int, val isYou: Boolean = false)
 
@@ -81,6 +85,9 @@ data class PlayerView(
     /** Bonne réponse, une fois révélée. */
     val answer: String? = null,
     val foundBy: String? = null,
+    /** La question s'est terminée faute de temps. */
+    val timeUp: Boolean = false,
+    val timer: TimerView? = null,
     val ranking: List<RankEntry> = emptyList(),
 ) : ServerMessage
 
@@ -100,5 +107,7 @@ data class TvView(
     val lockedOut: List<String> = emptyList(),
     val answer: String? = null,
     val foundBy: String? = null,
+    val timeUp: Boolean = false,
+    val timer: TimerView? = null,
     val ranking: List<RankEntry> = emptyList(),
 ) : ServerMessage

@@ -39,6 +39,9 @@ class QuizServer(
         fun onBuzz(token: String, oneWayMillis: Long)
 
         fun onConnectedChanged(tokens: Set<String>)
+
+        /** Une TV vient de se connecter. */
+        fun onTvConnected()
     }
 
     sealed interface JoinResult {
@@ -184,6 +187,7 @@ class QuizServer(
         val id = nextId.incrementAndGet()
         tvSessions[id] = session
         lastTv?.let { session.send(it) }
+        handler.onTvConnected()
         try {
             for (frame in session.incoming) { /* la TV ne fait qu'afficher */ }
         } finally {

@@ -27,7 +27,14 @@
 
   /* Question */
   #game { flex:1; display:flex; flex-direction:column; min-width:0; }
-  #game .num { font-size:2.2vw; color:var(--muted); font-weight:700; }
+  #game .head { display:flex; align-items:center; gap:2vw; }
+  #game .num { font-size:2.2vw; color:var(--muted); font-weight:700; white-space:nowrap; }
+  .timer { flex:1; display:flex; align-items:center; gap:1.5vw; }
+  .timer .bar { flex:1; height:1.4vh; border-radius:1vh; background:var(--surface); overflow:hidden; }
+  .timer .fill { height:100%; background:var(--accent); border-radius:1vh; }
+  .timer .text { font-size:3.4vw; font-weight:900; min-width:9vw; text-align:right; }
+  .timer.urgent .fill { background:var(--buzz); }
+  .timer.urgent .text { color:var(--buzz); }
   #game .text { font-size:4.2vw; font-weight:800; line-height:1.2; margin-top:3vh; }
   #game .bottom { margin-top:auto; display:flex; flex-direction:column; gap:2vh; }
   .banner { font-size:4.5vw; font-weight:900; padding:2.5vh 3vw; border-radius:2vw; text-align:center; }
@@ -72,7 +79,10 @@
 </section>
 
 <section id="game" class="hidden">
-  <div class="num" id="num"></div>
+  <div class="head">
+    <div class="num" id="num"></div>
+    <div class="timer" id="timer"><div class="bar"><div class="fill" id="timerFill"></div></div><span class="text" id="timerText"></span></div>
+  </div>
   <div class="text" id="qText"></div>
   <div class="bottom">
     <div class="answer hidden" id="answer"><div class="label">Réponse</div><div class="value" id="answerValue"></div></div>
@@ -98,6 +108,22 @@ const medal = (i, score) => (score > 0 && ['🥇', '🥈', '🥉'][i]) || (i + 1
 
 $('url').textContent = `http://${location.host}/`;
 $('qr').src = '/qr.svg';
+
+// Chrono : défile localement à partir du temps restant envoyé par l'hôte
+let timer = null;
+function setTimer(t) {
+  $('timer').style.visibility = t ? 'visible' : 'hidden';
+  timer = t ? { total: t.totalMs, running: t.running, left: t.leftMs, endsAt: performance.now() + t.leftMs } : null;
+}
+(function drawTimer() {
+  if (timer) {
+    const left = timer.running ? Math.max(0, timer.endsAt - performance.now()) : timer.left;
+    $('timerFill').style.width = (100 * left / timer.total) + '%';
+    $('timerText').textContent = Math.ceil(left / 1000) + (timer.running ? '' : ' ⏸');
+    $('timer').classList.toggle('urgent', left <= 5000);
+  }
+  requestAnimationFrame(drawTimer);
+})();
 
 function connect() {
   const ws = new WebSocket(`ws://${location.host}/ws/tv`);
@@ -126,12 +152,13 @@ function render(v) {
   only('game', 'scores');
   $('num').textContent = `Question ${v.questionNumber} / ${v.totalQuestions}`;
   $('qText').textContent = v.question || '';
+  setTimer(v.phase === 'question' ? v.timer : null);
   $('answer').classList.toggle('hidden', !v.answer);
   $('answerValue').textContent = v.answer || '';
   const banner = $('banner');
   if (v.phase === 'answer') {
     banner.className = 'banner ' + (v.foundBy ? 'found' : 'none');
-    banner.textContent = v.foundBy ? `✅ ${v.foundBy} a trouvé !` : 'Personne n\'a trouvé';
+    banner.textContent = v.foundBy ? `✅ ${v.foundBy} a trouvé !` : v.timeUp ? '⏱️ Temps écoulé !' : 'Personne n\'a trouvé';
   } else if (v.buzzerName) {
     banner.className = 'banner buzz';
     banner.textContent = `🔔 ${v.buzzerName}`;

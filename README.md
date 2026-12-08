@@ -4,23 +4,24 @@ Quiz multijoueur sur TV : les questions s'affichent sur la télé, chaque joueur
 
 ## Principe
 
-- **Un seul téléphone Android installe l'appli** : le téléphone hôte. Il sert de serveur pour la partie, et son propriétaire joue aussi.
+- **Un seul téléphone Android installe l'appli** : le téléphone hôte. Il sert de serveur pour la partie et c'est le **maître du jeu (MJ)** : il ne joue pas, il valide les réponses.
 - **La TV** (Smart TV ou Nvidia Shield) ouvre dans son navigateur l'adresse affichée par l'hôte, par exemple `192.168.1.20:8080/tv`.
 - **Les joueurs** scannent le QR code affiché sur la TV : une page buzzer s'ouvre dans leur navigateur (Android ou iPhone, rien à installer).
 - Tous les appareils doivent être sur le même wifi. Certains réseaux (hôtels, wifi invités) bloquent les échanges entre appareils.
 
-## Déroulement (V1 : buzzer libre)
+## Déroulement (buzzer libre)
 
-1. L'hôte crée la partie, les joueurs rejoignent (10 maximum, hôte compris), l'hôte lance.
-2. La question s'affiche sur la TV et les téléphones. Le premier qui buzze a la main et répond à l'oral.
-3. L'hôte appuie sur **Juste** (+1 point) ou **Faux** : le joueur est bloqué et les autres peuvent buzzer à nouveau.
-   En cas de doute, « Révéler la réponse » l'affiche sur la TV avant de trancher ; la question s'arrête alors.
-4. Si personne ne trouve, « Révéler la réponse » clôt la question. Classement final à la fin.
-
-L'hôte ne voit jamais la réponse avant qu'elle soit révélée sur la TV.
+1. Le MJ choisit la durée du chrono (15 s par défaut, de 5 à 60 s) et le nombre de questions, puis crée la partie.
+   Les joueurs rejoignent (10 maximum) et le MJ lance.
+2. Chaque question s'affiche sur la TV et les téléphones, et le chrono démarre. Le MJ voit la réponse attendue sur son téléphone.
+3. Le premier qui buzze a la main et répond à l'oral : le chrono se met en pause.
+   - **Juste** : +1 point, la réponse s'affiche sur la TV et la question suivante arrive après 5 s.
+   - **Faux** : le joueur est bloqué pour cette question et le chrono repart là où il s'était arrêté.
+4. Si le chrono arrive à zéro (ou si le MJ passe la question), la réponse s'affiche et on passe à la suite.
+   Classement final à la fin.
 
 **Équité des buzz** : chaque téléphone mesure en continu son délai réseau. Des buzz quasi simultanés (à 150 ms près)
-sont départagés selon l'instant réel de l'appui, ce qui supprime l'avantage du téléphone hôte (sans délai réseau).
+sont départagés selon l'instant réel de l'appui, ce qui évite d'avantager les téléphones les plus proches du wifi. Le chrono s'arrête à l'instant de l'appui.
 
 ## Stack
 
