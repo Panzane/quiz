@@ -1,0 +1,32 @@
+# Pays « connus » : code ISO alpha-2, code numérique (world-atlas), nom français, variantes acceptées, silhouette utilisable
+C = [
+ ("fr",250,"France"),("de",276,"Allemagne"),("it",380,"Italie"),("es",724,"Espagne"),("pt",620,"Portugal"),
+ ("gb",826,"Royaume-Uni"),("ie",372,"Irlande"),("be",56,"Belgique"),("nl",528,"Pays-Bas"),("lu",442,"Luxembourg"),
+ ("ch",756,"Suisse"),("at",40,"Autriche"),("pl",616,"Pologne"),("cz",203,"Tchéquie"),("sk",703,"Slovaquie"),
+ ("hu",348,"Hongrie"),("ro",642,"Roumanie"),("bg",100,"Bulgarie"),("gr",300,"Grèce"),("hr",191,"Croatie"),
+ ("rs",688,"Serbie"),("si",705,"Slovénie"),("ba",70,"Bosnie-Herzégovine"),("al",8,"Albanie"),("dk",208,"Danemark"),
+ ("se",752,"Suède"),("no",578,"Norvège"),("fi",246,"Finlande"),("is",352,"Islande"),("ee",233,"Estonie"),
+ ("lv",428,"Lettonie"),("lt",440,"Lituanie"),("ua",804,"Ukraine"),("by",112,"Biélorussie"),("ru",643,"Russie"),
+ ("tr",792,"Turquie"),("cy",196,"Chypre"),("mt",470,"Malte"),("mc",492,"Monaco"),("md",498,"Moldavie"),
+ ("mk",807,"Macédoine du Nord"),("me",499,"Monténégro"),("ge",268,"Géorgie"),("am",51,"Arménie"),
+ ("us",840,"États-Unis"),("ca",124,"Canada"),("mx",484,"Mexique"),("cu",192,"Cuba"),("jm",388,"Jamaïque"),
+ ("ht",332,"Haïti"),("br",76,"Brésil"),("ar",32,"Argentine"),("cl",152,"Chili"),("pe",604,"Pérou"),
+ ("co",170,"Colombie"),("ve",862,"Venezuela"),("ec",218,"Équateur"),("bo",68,"Bolivie"),("uy",858,"Uruguay"),
+ ("py",600,"Paraguay"),("cr",188,"Costa Rica"),("pa",591,"Panama"),("gt",320,"Guatemala"),
+ ("cn",156,"Chine"),("jp",392,"Japon"),("kr",410,"Corée du Sud"),("kp",408,"Corée du Nord"),("in",356,"Inde"),
+ ("pk",586,"Pakistan"),("bd",50,"Bangladesh"),("lk",144,"Sri Lanka"),("np",524,"Népal"),("th",764,"Thaïlande"),
+ ("vn",704,"Viêt Nam"),("kh",116,"Cambodge"),("la",418,"Laos"),("my",458,"Malaisie"),("sg",702,"Singapour"),
+ ("id",360,"Indonésie"),("ph",608,"Philippines"),("mn",496,"Mongolie"),("kz",398,"Kazakhstan"),
+ ("af",4,"Afghanistan"),("ir",364,"Iran"),("iq",368,"Irak"),("sa",682,"Arabie saoudite"),("il",376,"Israël"),
+ ("lb",422,"Liban"),("sy",760,"Syrie"),("jo",400,"Jordanie"),("ae",784,"Émirats arabes unis"),("qa",634,"Qatar"),
+ ("ye",887,"Yémen"),("om",512,"Oman"),("tw",158,"Taïwan"),
+ ("ma",504,"Maroc"),("dz",12,"Algérie"),("tn",788,"Tunisie"),("ly",434,"Libye"),("eg",818,"Égypte"),
+ ("sn",686,"Sénégal"),("ml",466,"Mali"),("ci",384,"Côte d'Ivoire"),("gh",288,"Ghana"),("ng",566,"Nigeria"),
+ ("cm",120,"Cameroun"),("et",231,"Éthiopie"),("ke",404,"Kenya"),("tz",834,"Tanzanie"),("za",710,"Afrique du Sud"),
+ ("mg",450,"Madagascar"),("cd",180,"République démocratique du Congo"),("ao",24,"Angola"),("sd",729,"Soudan"),
+ ("so",706,"Somalie"),("ne",562,"Niger"),("td",148,"Tchad"),("mr",478,"Mauritanie"),("na",516,"Namibie"),
+ ("mz",508,"Mozambique"),("zw",716,"Zimbabwe"),("rw",646,"Rwanda"),("bf",854,"Burkina Faso"),
+ ("au",36,"Australie"),("nz",554,"Nouvelle-Zélande"),("pg",598,"Papouasie-Nouvelle-Guinée"),("fj",242,"Fidji"),
+]
+# Trop petits ou trop morcelés pour une silhouette reconnaissable
+NO_SHAPE = {"mt","mc","sg","fj","lu","cy","jm","qa","lb"}

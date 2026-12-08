@@ -38,7 +38,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
@@ -57,12 +56,19 @@ import com.panzane.quiz.game.GameState
 import com.panzane.quiz.game.QuizGame
 import com.panzane.quiz.game.QuizViewModel
 import com.panzane.quiz.game.Stage
-import com.panzane.quiz.game.demoQuestions
+import com.panzane.quiz.game.Category
+import com.panzane.quiz.game.Settings
+import com.panzane.quiz.data.blindtestThemes
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import com.panzane.quiz.game.nowMillis
 
 @Composable
 fun QuizApp(vm: QuizViewModel = viewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val launch by vm.launch.collectAsStateWithLifecycle()
     var confirmQuit by remember { mutableStateOf(false) }
 
     // Android 13+ : autorise la notification « Partie en cours »
@@ -91,7 +97,7 @@ fun QuizApp(vm: QuizViewModel = viewModel()) {
     ) {
         when (state.stage) {
             Stage.SETUP -> SetupScreen(onCreate = vm::createGame)
-            Stage.LOBBY -> LobbyScreen(state, vm.game, onRetry = vm::refreshAddress)
+            Stage.LOBBY -> LobbyScreen(state, vm.game, launch, onStart = vm::startGame, onRetry = vm::refreshAddress)
             Stage.OPEN, Stage.BUZZED, Stage.ANSWER -> GameScreen(state, vm.game)
             Stage.FINISHED -> ResultsScreen(state, vm.game, onQuit = { confirmQuit = true })
         }
@@ -99,39 +105,86 @@ fun QuizApp(vm: QuizViewModel = viewModel()) {
 }
 
 @Composable
-private fun SetupScreen(onCreate: (timerSeconds: Int, questionCount: Int) -> Unit) {
-    var timer by rememberSaveable { mutableStateOf(15) }
-    var count by rememberSaveable { mutableStateOf(10) }
+private fun SetupScreen(onCreate: (Settings) -> Unit) {
+    var settings by remember { mutableStateOf(Settings(15, 10, Category.entries.toSet(), 0)) }
     Column(
-        Modifier.fillMaxSize(),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
     ) {
+        Spacer(Modifier.height(24.dp))
         Text("Panzane Quiz", fontSize = 40.sp, fontWeight = FontWeight.Black, color = QuizColors.Accent)
         Spacer(Modifier.height(8.dp))
         Text("Tu es le maître du jeu : tu valides les réponses des joueurs.", color = QuizColors.Muted, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(40.dp))
-        InfoCard {
-            Stepper(
-                label = "Chrono par question",
-                value = "$timer s",
-                onMinus = { timer = (timer - QuizGame.TIMER_STEP).coerceAtLeast(QuizGame.MIN_TIMER) },
-                onPlus = { timer = (timer + QuizGame.TIMER_STEP).coerceAtMost(QuizGame.MAX_TIMER) },
-            )
-            Stepper(
-                label = "Nombre de questions",
-                value = "$count",
-                onMinus = { count = (count - 1).coerceAtLeast(QuizGame.MIN_QUESTIONS) },
-                onPlus = { count = (count + 1).coerceAtMost(demoQuestions.size) },
-            )
-        }
         Spacer(Modifier.height(24.dp))
-        BigButton("Créer la partie") { onCreate(timer, count) }
+        SettingsCard(settings) { settings = it }
+        Spacer(Modifier.height(24.dp))
+        BigButton("Créer la partie") { onCreate(settings) }
+    }
+}
+
+/** Réglages de la partie : catégories, thème du blindtest, chrono, nombre de questions. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SettingsCard(settings: Settings, onChange: (Settings) -> Unit) {
+    InfoCard {
+        Text("Catégories", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Category.entries.forEach { c ->
+                val on = c in settings.categories
+                FilterChip(
+                    selected = on,
+                    onClick = {
+                        val next = if (on) settings.categories - c else settings.categories + c
+                        if (next.isNotEmpty()) onChange(settings.copy(categories = next))
+                    },
+                    label = { Text("${c.emoji} ${c.label}") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = QuizColors.Accent,
+                        selectedLabelColor = QuizColors.Background,
+                        labelColor = Color.White,
+                    ),
+                )
+            }
+        }
+        if (Category.BLINDTEST in settings.categories) {
+            Spacer(Modifier.height(12.dp))
+            Text("Thème du blindtest", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                blindtestThemes.forEachIndexed { i, theme ->
+                    FilterChip(
+                        selected = i == settings.themeIndex,
+                        onClick = { onChange(settings.copy(themeIndex = i)) },
+                        label = { Text(theme.label) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = QuizColors.Buzzer,
+                            selectedLabelColor = Color.White,
+                            labelColor = Color.White,
+                        ),
+                    )
+                }
+            }
+            Text("Les musiques sont jouées par la TV et nécessitent internet.", color = QuizColors.Muted, fontSize = 13.sp)
+        }
+        Spacer(Modifier.height(12.dp))
+        Stepper(
+            label = "Chrono par question",
+            value = "${settings.timerSeconds} s",
+            onMinus = { onChange(settings.copy(timerSeconds = (settings.timerSeconds - QuizGame.TIMER_STEP).coerceAtLeast(QuizGame.MIN_TIMER))) },
+            onPlus = { onChange(settings.copy(timerSeconds = (settings.timerSeconds + QuizGame.TIMER_STEP).coerceAtMost(QuizGame.MAX_TIMER))) },
+        )
+        Stepper(
+            label = "Nombre de questions",
+            value = "${settings.questionCount}",
+            onMinus = { onChange(settings.copy(questionCount = (settings.questionCount - 1).coerceAtLeast(QuizGame.MIN_QUESTIONS))) },
+            onPlus = { onChange(settings.copy(questionCount = (settings.questionCount + 1).coerceAtMost(QuizGame.MAX_QUESTIONS))) },
+        )
     }
 }
 
 @Composable
-private fun LobbyScreen(state: GameState, game: QuizGame, onRetry: () -> Unit) {
+private fun LobbyScreen(state: GameState, game: QuizGame, launch: QuizViewModel.Launch, onStart: () -> Unit, onRetry: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Title("Salon")
         val address = state.address
@@ -173,22 +226,16 @@ private fun LobbyScreen(state: GameState, game: QuizGame, onRetry: () -> Unit) {
             }
         }
         Spacer(Modifier.height(16.dp))
-        InfoCard {
-            Stepper(
-                label = "Chrono par question",
-                value = "${state.timerSeconds} s",
-                onMinus = { game.setTimerSeconds(state.timerSeconds - QuizGame.TIMER_STEP) },
-                onPlus = { game.setTimerSeconds(state.timerSeconds + QuizGame.TIMER_STEP) },
-            )
-            Stepper(
-                label = "Nombre de questions",
-                value = "${state.questionCount}",
-                onMinus = { game.setQuestionCount(state.questionCount - 1) },
-                onPlus = { game.setQuestionCount(state.questionCount + 1) },
-            )
-        }
+        SettingsCard(state.settings, game::setSettings)
         Spacer(Modifier.height(20.dp))
-        BigButton("Lancer la partie", enabled = state.players.isNotEmpty()) { game.start() }
+        if (launch.error != null) {
+            Text(launch.error, color = QuizColors.Bad, modifier = Modifier.padding(bottom = 8.dp))
+        }
+        BigButton(
+            if (launch.loading) "Chargement des musiques…" else "Lancer la partie",
+            enabled = state.players.isNotEmpty() && !launch.loading,
+            onClick = onStart,
+        )
     }
 }
 
@@ -200,9 +247,18 @@ private fun GameScreen(state: GameState, game: QuizGame) {
     LaunchedEffect(state.buzzerId) { if (state.buzzerId != null) haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
 
     Column(Modifier.fillMaxSize()) {
-        Text("Question ${state.index + 1} / ${state.questions.size}", color = QuizColors.Muted)
+        val question = state.question
+        Text(
+            "Question ${state.index + 1} / ${state.questions.size}" + (question?.category?.let { " · ${it.emoji} ${it.label}" } ?: ""),
+            color = QuizColors.Muted,
+        )
         Spacer(Modifier.height(8.dp))
-        Text(state.question?.text.orEmpty(), fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+        if (!question?.text.isNullOrBlank()) Text(question?.text.orEmpty(), fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+        question?.clue?.let { Text(it, fontSize = 30.sp, fontWeight = FontWeight.Black, color = QuizColors.Accent, letterSpacing = 3.sp) }
+        if (question?.image != null) Text("🖼️ L'image est affichée sur la TV", color = QuizColors.Muted)
+        if (question?.category == Category.BLINDTEST) {
+            Text(if (state.audioUrl == null) "🎵 Chargement de l'extrait…" else "🎵 L'extrait joue sur la TV", color = QuizColors.Muted)
+        }
         Spacer(Modifier.height(12.dp))
         // Le MJ voit toujours la réponse, pour juger
         InfoCard {

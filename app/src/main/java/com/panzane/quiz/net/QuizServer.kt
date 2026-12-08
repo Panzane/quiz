@@ -7,6 +7,10 @@ import io.ktor.server.cio.CIOApplicationEngine
 import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.plugins.origin
+import io.ktor.http.CacheControl
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.response.cacheControl
+import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
@@ -29,6 +33,8 @@ class QuizServer(
     private val playerHtml: String,
     private val tvHtml: String,
     private val handler: Handler,
+    /** Lit une image embarquée dans l'appli (dossier assets/img), ou null si elle n'existe pas. */
+    private val image: (String) -> ByteArray?,
 ) {
 
     interface Handler {
@@ -81,6 +87,17 @@ class QuizServer(
                             // Adresse de la page joueur, telle que la TV voit le téléphone hôte
                             val o = call.request.origin
                             call.respondText(qrSvg("http://${o.localAddress}:${o.localPort}/"), ContentType.Image.SVG)
+                        }
+                        get("/img/{path...}") {
+                            // Drapeaux et formes de pays : uniquement des fichiers simples du dossier img
+                            val path = call.parameters.getAll("path").orEmpty().joinToString("/")
+                            val bytes = path.takeIf { IMAGE_PATH.matches(it) }?.let(image)
+                            if (bytes == null) {
+                                call.respondText("Introuvable", status = HttpStatusCode.NotFound)
+                            } else {
+                                call.response.cacheControl(CacheControl.MaxAge(maxAgeSeconds = 86_400))
+                                call.respondBytes(bytes, ContentType.Image.SVG)
+                            }
                         }
                         webSocket("/ws") { handlePlayer(this) }
                         webSocket("/ws/tv") { handleTv(this) }
@@ -213,6 +230,7 @@ class QuizServer(
 
     companion object {
         const val PREFERRED_PORT = 8080
+        private val IMAGE_PATH = Regex("[a-z]+/[a-z0-9_-]+\\.svg")
         private const val DEFAULT_RTT_MS = 60.0
         private const val MAX_RTT_MS = 400.0
     }

@@ -35,7 +35,16 @@
   .timer .text { font-size:3.4vw; font-weight:900; min-width:9vw; text-align:right; }
   .timer.urgent .fill { background:var(--buzz); }
   .timer.urgent .text { color:var(--buzz); }
-  #game .text { font-size:4.2vw; font-weight:800; line-height:1.2; margin-top:3vh; }
+  #game .text { font-size:4.2vw; font-weight:800; line-height:1.2; margin-top:2vh; }
+  #game .cat { font-size:1.8vw; font-weight:800; color:var(--accent); text-transform:uppercase; letter-spacing:.06em; margin-top:3vh; }
+  #game .clue { font-size:6vw; font-weight:900; color:var(--accent); letter-spacing:.15em; line-height:1.25; margin-top:3vh; }
+  #game .media { flex:1; min-height:0; display:flex; align-items:center; justify-content:center; padding:2vh 0; }
+  #game .media.has-img { min-height:30vh; }
+  #game .media img { max-width:100%; max-height:100%; object-fit:contain; }
+  #game .media img.flag { box-shadow:0 1vh 4vh rgba(0,0,0,.5); border-radius:.6vw; }
+  .note { font-size:9vw; animation:pulse 1.2s ease-in-out infinite; }
+  #sound { position:fixed; top:2vh; left:50%; transform:translateX(-50%); background:var(--buzz); color:#fff; font-size:1.8vw;
+    font-weight:800; padding:1.2vh 2vw; border-radius:99px; z-index:5; }
   #game .bottom { margin-top:auto; display:flex; flex-direction:column; gap:2vh; }
   .banner { font-size:4.5vw; font-weight:900; padding:2.5vh 3vw; border-radius:2vw; text-align:center; }
   .banner.open { background:var(--surface); color:var(--muted); font-size:3vw; animation:pulse 1.6s ease-in-out infinite; }
@@ -83,7 +92,10 @@
     <div class="num" id="num"></div>
     <div class="timer" id="timer"><div class="bar"><div class="fill" id="timerFill"></div></div><span class="text" id="timerText"></span></div>
   </div>
+  <div class="cat" id="qCat"></div>
   <div class="text" id="qText"></div>
+  <div class="clue" id="qClue"></div>
+  <div class="media" id="media"></div>
   <div class="bottom">
     <div class="answer hidden" id="answer"><div class="label">Réponse</div><div class="value" id="answerValue"></div></div>
     <div class="banner" id="banner"></div>
@@ -98,6 +110,8 @@
   <ol id="podium"></ol>
 </section>
 
+<div id="sound">🔊 Appuyez sur OK (ou cliquez) pour activer le son du blindtest</div>
+<audio id="player" preload="auto" loop></audio>
 <div id="overlay">Connexion au téléphone hôte…</div>
 
 <script>
@@ -125,6 +139,39 @@ function setTimer(t) {
   requestAnimationFrame(drawTimer);
 })();
 
+// Image (drapeau, forme de pays) ou note de musique pour le blindtest
+function renderMedia(v) {
+  const m = $('media');
+  const blindtest = v.audio || (v.category || '').includes('Blindtest');
+  const html = v.image ? `<img src="${v.image}" class="${v.image.includes('/flags/') ? 'flag' : ''}" alt="">`
+    : blindtest && v.phase !== 'answer' ? '<div class="note">🎵</div>' : '';
+  m.classList.toggle('has-img', !!v.image);
+  if (m.dataset.html !== html) { m.dataset.html = html; m.innerHTML = html; }
+}
+
+// Son du blindtest : les navigateurs exigent une première action (touche OK, clic) avant de jouer un son
+const player = $('player');
+let soundOk = false, audioKey = null;
+function unlockSound() {
+  if (soundOk) return;
+  soundOk = true;
+  $('sound').classList.add('hidden');
+  if (wantedAudio) renderAudio(wantedAudio);
+}
+['keydown', 'click', 'touchstart'].forEach(t => document.addEventListener(t, unlockSound));
+let wantedAudio = null;
+function renderAudio(a) {
+  wantedAudio = a;
+  if (!a) { player.pause(); audioKey = null; return; }
+  if (audioKey !== a.key) { audioKey = a.key; player.src = a.url; }
+  if (!a.playing) { player.pause(); return; }
+  player.play().catch(() => {
+    // Lecture refusée : il faut d'abord une action sur la TV
+    soundOk = false;
+    $('sound').classList.remove('hidden');
+  });
+}
+
 function connect() {
   const ws = new WebSocket(`ws://${location.host}/ws/tv`);
   ws.onopen = () => $('overlay').classList.add('hidden');
@@ -139,6 +186,7 @@ function connect() {
 function only(...ids) { ['lobby', 'game', 'scores', 'finished'].forEach(s => $(s).classList.toggle('hidden', !ids.includes(s))); }
 
 function render(v) {
+  if (v.phase === 'lobby' || v.phase === 'finished') renderAudio(null);
   if (v.phase === 'lobby') {
     only('lobby');
     $('chips').innerHTML = v.players.map(p => `<span class="chip ${p.connected ? '' : 'off'}">${esc(p.name)}</span>`).join('');
@@ -151,7 +199,13 @@ function render(v) {
   }
   only('game', 'scores');
   $('num').textContent = `Question ${v.questionNumber} / ${v.totalQuestions}`;
+  $('qCat').textContent = v.category || '';
   $('qText').textContent = v.question || '';
+  // À la révélation, la consigne laisse la place à l'image ou à l'indice
+  $('qText').classList.toggle('hidden', v.phase === 'answer' && !!(v.image || v.clue));
+  $('qClue').textContent = v.clue || '';
+  renderMedia(v);
+  renderAudio(v.audio);
   setTimer(v.phase === 'question' ? v.timer : null);
   $('answer').classList.toggle('hidden', !v.answer);
   $('answerValue').textContent = v.answer || '';

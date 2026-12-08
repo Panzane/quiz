@@ -5,6 +5,7 @@ import com.panzane.quiz.net.PlayerView
 import com.panzane.quiz.net.QuizServer
 import com.panzane.quiz.net.RankEntry
 import com.panzane.quiz.net.TimerView
+import com.panzane.quiz.net.AudioView
 import com.panzane.quiz.net.TvPlayer
 import com.panzane.quiz.net.TvView
 import kotlinx.coroutines.CoroutineScope
@@ -35,12 +36,20 @@ enum class Stage {
 /** Horloge monotone en millisecondes (insensible aux changements d'heure du téléphone). */
 fun nowMillis(): Long = System.nanoTime() / 1_000_000
 
+/** Réglages choisis à la création de la partie. */
+data class Settings(val timerSeconds: Int, val questionCount: Int, val categories: Set<Category>, val themeIndex: Int)
+
 data class GameState(
     val stage: Stage = Stage.SETUP,
     val players: List<Player> = emptyList(),
     val connected: Set<String> = emptySet(),
     val questionCount: Int = 10,
     val timerSeconds: Int = 15,
+    val categories: Set<Category> = Category.entries.toSet(),
+    /** Index dans [com.panzane.quiz.data.blindtestThemes]. */
+    val themeIndex: Int = 0,
+    /** Extrait de la question de blindtest en cours, une fois son lien obtenu. */
+    val audioUrl: String? = null,
     val questions: List<Question> = emptyList(),
     val index: Int = 0,
     val buzzerId: Int? = null,
@@ -60,6 +69,7 @@ data class GameState(
     fun player(id: Int?) = players.firstOrNull { it.id == id }
     val ranking: List<Player> get() = players.sortedWith(compareByDescending<Player> { it.score }.thenBy { it.name.lowercase() })
     val isLastQuestion: Boolean get() = index >= questions.size - 1
+    val settings: Settings get() = Settings(timerSeconds, questionCount, categories, themeIndex)
     val timerRunning: Boolean get() = timerEndsAt != null
     fun timeLeftMs(now: Long = nowMillis()): Long = timerEndsAt?.let { (it - now).coerceAtLeast(0) } ?: timerLeftMs
 }
@@ -69,7 +79,11 @@ data class GameState(
  * Les actions du MJ et des joueurs modifient [state] sous verrou, puis chaque changement
  * est envoyé aux téléphones et à la TV.
  */
-class QuizGame(private val scope: CoroutineScope) : QuizServer.Handler {
+class QuizGame(
+    private val scope: CoroutineScope,
+    /** Donne un lien d'extrait frais pour un morceau Deezer. */
+    private val previewOf: suspend (Long) -> String?,
+) : QuizServer.Handler {
 
     private val lock = Any()
     private val _state = MutableStateFlow(GameState())
@@ -82,6 +96,8 @@ class QuizGame(private val scope: CoroutineScope) : QuizServer.Handler {
     private var buzzWindow: Job? = null
     private var timerJob: Job? = null
     private var advanceJob: Job? = null
+    /** Liens d'extraits déjà obtenus : morceau -> (lien, instant d'obtention). */
+    private val previews = java.util.concurrent.ConcurrentHashMap<Long, Pair<String, Long>>()
 
     private fun update(transform: (GameState) -> GameState) = synchronized(lock) {
         val old = _state.value
@@ -125,11 +141,13 @@ class QuizGame(private val scope: CoroutineScope) : QuizServer.Handler {
 
     // --- Actions du MJ -----------------------------------------------------------
 
-    fun createGame(timerSeconds: Int, questionCount: Int) = update {
+    fun createGame(settings: Settings) = update {
         GameState(
             stage = Stage.LOBBY,
-            timerSeconds = timerSeconds.coerceIn(MIN_TIMER, MAX_TIMER),
-            questionCount = questionCount.coerceIn(MIN_QUESTIONS, demoQuestions.size),
+            timerSeconds = settings.timerSeconds.coerceIn(MIN_TIMER, MAX_TIMER),
+            questionCount = settings.questionCount.coerceIn(MIN_QUESTIONS, MAX_QUESTIONS),
+            categories = settings.categories,
+            themeIndex = settings.themeIndex,
             address = it.address,
             error = it.error,
         )
@@ -137,19 +155,36 @@ class QuizGame(private val scope: CoroutineScope) : QuizServer.Handler {
 
     fun setAddress(address: String?, error: String?) = update { it.copy(address = address, error = error) }
 
-    fun setQuestionCount(count: Int) = update { it.copy(questionCount = count.coerceIn(MIN_QUESTIONS, demoQuestions.size)) }
+    fun setQuestionCount(count: Int) = update { it.copy(questionCount = count.coerceIn(MIN_QUESTIONS, MAX_QUESTIONS)) }
+
+    /** Change les réglages depuis le salon. */
+    fun setSettings(settings: Settings) = update {
+        it.copy(
+            timerSeconds = settings.timerSeconds.coerceIn(MIN_TIMER, MAX_TIMER),
+            questionCount = settings.questionCount.coerceIn(MIN_QUESTIONS, MAX_QUESTIONS),
+            categories = settings.categories.ifEmpty { it.categories },
+            themeIndex = settings.themeIndex,
+        )
+    }
+
+    fun toggleCategory(category: Category) = update {
+        val next = if (category in it.categories) it.categories - category else it.categories + category
+        if (next.isEmpty()) it else it.copy(categories = next)
+    }
+
+    fun setTheme(index: Int) = update { it.copy(themeIndex = index) }
 
     fun setTimerSeconds(seconds: Int) = update { it.copy(timerSeconds = seconds.coerceIn(MIN_TIMER, MAX_TIMER)) }
 
-    fun start() = update { s ->
-        if (s.players.isEmpty()) return@update s
-        startQuestion(
-            s.copy(
-                players = s.players.map { it.copy(score = 0) },
-                questions = demoQuestions.shuffled().take(s.questionCount),
-            ),
-            index = 0,
-        )
+    /** Lance la partie ; [songs] : morceaux du thème de blindtest, déjà chargés (vide sans blindtest). */
+    fun start(songs: List<Song>) {
+        val now = nowMillis()
+        songs.forEach { previews[it.id] = it.preview to now }
+        update { s ->
+            val questions = QuestionBank.draw(s.categories, s.questionCount, songs)
+            if (s.players.isEmpty() || questions.isEmpty()) return@update s
+            startQuestion(s.copy(players = s.players.map { it.copy(score = 0) }, questions = questions), index = 0)
+        }
     }
 
     /** Bonne réponse : un point, la réponse s'affiche et la question suivante arrive. */
@@ -208,11 +243,21 @@ class QuizGame(private val scope: CoroutineScope) : QuizServer.Handler {
         token?.let { server?.kick(it) }
     }
 
-    fun reset() = update { GameState(questionCount = it.questionCount, timerSeconds = it.timerSeconds) }
+    fun reset() = update {
+        GameState(questionCount = it.questionCount, timerSeconds = it.timerSeconds, categories = it.categories, themeIndex = it.themeIndex)
+    }
 
     private fun startQuestion(s: GameState, index: Int): GameState {
         val total = s.timerSeconds * 1000L
+        val trackId = s.questions.getOrNull(index)?.trackId
+        val audio = trackId?.let { freshPreview(it) }
+        if (trackId != null && audio == null) fetchPreview(index, trackId)
+        // Prépare le lien du prochain morceau pendant la question en cours
+        s.questions.drop(index + 1).firstNotNullOfOrNull { it.trackId }?.let { next ->
+            if (freshPreview(next) == null) scope.launch { previewOf(next)?.let { previews[next] = it to nowMillis() } }
+        }
         return s.copy(
+            audioUrl = audio,
             stage = Stage.OPEN,
             index = index,
             buzzerId = null,
@@ -222,6 +267,18 @@ class QuizGame(private val scope: CoroutineScope) : QuizServer.Handler {
             timerLeftMs = total,
             timerEndsAt = nowMillis() + total,
         )
+    }
+
+    /** Lien d'extrait encore valable (obtenu il y a moins de 10 minutes ; il expire au bout d'environ 15). */
+    private fun freshPreview(trackId: Long): String? =
+        previews[trackId]?.takeIf { nowMillis() - it.second < PREVIEW_MAX_AGE_MS }?.first
+
+    private fun fetchPreview(index: Int, trackId: Long) {
+        scope.launch {
+            val url = previewOf(trackId) ?: return@launch
+            previews[trackId] = url to nowMillis()
+            update { s -> if (s.index == index && s.questions.getOrNull(index)?.trackId == trackId) s.copy(audioUrl = url) else s }
+        }
     }
 
     private fun nextQuestion(s: GameState): GameState =
@@ -327,6 +384,9 @@ class QuizGame(private val scope: CoroutineScope) : QuizServer.Handler {
         questionNumber = s.index + 1,
         totalQuestions = s.questions.size,
         question = s.question?.text?.takeIf { s.stage in PLAYING },
+        category = s.question?.category?.let { "${it.emoji} ${it.label}" }?.takeIf { s.stage in PLAYING },
+        clue = s.question?.clue?.takeIf { s.stage in PLAYING },
+        image = s.question?.image?.takeIf { s.stage in PLAYING },
         canBuzz = s.stage == Stage.OPEN && p.id !in s.lockedOut,
         buzzerName = s.player(s.buzzerId)?.name?.takeIf { s.stage == Stage.BUZZED },
         youBuzzed = s.stage == Stage.BUZZED && s.buzzerId == p.id,
@@ -344,6 +404,12 @@ class QuizGame(private val scope: CoroutineScope) : QuizServer.Handler {
         questionNumber = s.index + 1,
         totalQuestions = s.questions.size,
         question = s.question?.text?.takeIf { s.stage in PLAYING },
+        category = s.question?.category?.let { "${it.emoji} ${it.label}" }?.takeIf { s.stage in PLAYING },
+        clue = s.question?.clue?.takeIf { s.stage in PLAYING },
+        image = s.question?.image?.takeIf { s.stage in PLAYING },
+        // La musique joue sur la TV, se tait quand un joueur a la main et continue pendant la révélation
+        audio = s.audioUrl?.takeIf { s.stage in PLAYING }
+            ?.let { AudioView(url = it, key = s.index, playing = s.stage == Stage.OPEN || s.stage == Stage.ANSWER) },
         buzzerName = s.player(s.buzzerId)?.name?.takeIf { s.stage == Stage.BUZZED },
         lockedOut = s.players.filter { it.id in s.lockedOut }.map { it.name },
         answer = answerOf(s),
@@ -356,6 +422,8 @@ class QuizGame(private val scope: CoroutineScope) : QuizServer.Handler {
     companion object {
         const val MAX_PLAYERS = 10
         const val MIN_QUESTIONS = 3
+        const val MAX_QUESTIONS = 50
+        private const val PREVIEW_MAX_AGE_MS = 10 * 60_000L
         const val MIN_TIMER = 5
         const val MAX_TIMER = 60
         const val TIMER_STEP = 5
