@@ -4,7 +4,12 @@ import java.text.Normalizer
 
 enum class Category(val label: String, val emoji: String, val prompt: String) {
     CULTURE("Culture générale", "🧠", ""),
+    COLLEGE("Niveau collège", "🎒", ""),
     FILMS("Films en consonnes", "🎬", "Quel est ce film ?"),
+    QUEBEC("Films québécois", "⚜️", "Quel est le titre de ce film en France ?"),
+    ACTORS("Filmographies", "🎭", "Quel acteur ou actrice a joué dans ces films ?"),
+    FRAMES("Film en 3 images", "🎞️", "Quel est ce film ?"),
+    CLIPS("Extrait de film", "📽️", "Quel est ce film ?"),
     FLAGS("Drapeaux", "🏳️", "À quel pays appartient ce drapeau ?"),
     SHAPES("Formes de pays", "🗺️", "Quel est ce pays ?"),
     BLINDTEST("Blindtest", "🎵", "Trouvez le titre ou l'artiste"),
@@ -12,15 +17,36 @@ enum class Category(val label: String, val emoji: String, val prompt: String) {
 
 /**
  * Une question, quelle que soit sa catégorie : [text] est la consigne, [clue] un indice en grand
- * (titre en consonnes), [image] une image servie par le téléphone hôte, [trackId] un morceau Deezer.
+ * (titre en consonnes), [items] une liste affichée sous la consigne (filmographie),
+ * [image] une image servie par le téléphone hôte, [frames] des images de film (TMDB) dévoilées une à une,
+ * [video] un extrait de film (YouTube) joué par la TV, [trackId] un morceau Deezer.
  */
 data class Question(
     val category: Category,
     val text: String,
     val answer: String,
     val clue: String? = null,
+    val items: List<String> = emptyList(),
     val image: String? = null,
+    val frames: List<String> = emptyList(),
+    val video: Video? = null,
     val trackId: Long? = null,
+)
+
+/** Un film et trois de ses images, pour la catégorie « Film en 3 images ». */
+data class FilmFrames(val title: String, val images: List<String>)
+
+/** Vidéo YouTube [youtubeId], lue à partir de [start] secondes. */
+data class Video(val youtubeId: String, val start: Int)
+
+/** Un film et un extrait vidéo, pour la catégorie « Extrait de film ». */
+data class FilmClip(val title: String, val video: Video)
+
+/** Contenus chargés en ligne au lancement de la partie (vides si la catégorie n'est pas cochée). */
+data class Online(
+    val songs: List<Song> = emptyList(),
+    val frames: List<FilmFrames> = emptyList(),
+    val clips: List<FilmClip> = emptyList(),
 )
 
 /** Un morceau de blindtest, avec son extrait (lien valable environ 15 minutes). */
@@ -37,21 +63,25 @@ fun consonants(title: String): String {
 
 object QuestionBank {
 
-    /** Nombre de questions disponibles dans une catégorie (hors blindtest, qui dépend de la playlist). */
+    /** Nombre de questions disponibles dans une catégorie (hors blindtest et films en images, chargés en ligne). */
     fun available(category: Category): Int = when (category) {
         Category.CULTURE -> culture.size
+        Category.COLLEGE -> SchoolQuestions.all.size
         Category.FILMS -> films.size
+        Category.QUEBEC -> quebecFilms.size
+        Category.ACTORS -> actors.size
         Category.FLAGS -> countries.size
         Category.SHAPES -> countries.count { it.hasShape }
         Category.BLINDTEST -> MAX_BLINDTEST
+        Category.FRAMES, Category.CLIPS -> MAX_QUESTIONS_ONLINE
     }
 
     /**
      * Tire [count] questions réparties équitablement entre les [categories], puis les mélange.
      * Une catégorie qui manque de questions laisse sa place aux autres.
      */
-    fun draw(categories: Set<Category>, count: Int, songs: List<Song>): List<Question> {
-        val pools = categories.associateWith { pool(it, songs).shuffled().toMutableList() }
+    fun draw(categories: Set<Category>, count: Int, online: Online): List<Question> {
+        val pools = categories.associateWith { pool(it, online).shuffled().toMutableList() }
             .filterValues { it.isNotEmpty() }
             .toMutableMap()
         val picked = mutableListOf<Question>()
@@ -66,17 +96,23 @@ object QuestionBank {
         return picked.shuffled()
     }
 
-    private fun pool(category: Category, songs: List<Song>): List<Question> = when (category) {
+    private fun pool(category: Category, online: Online): List<Question> = when (category) {
         Category.CULTURE -> culture
+        Category.COLLEGE -> SchoolQuestions.all
         Category.FILMS -> films.map { Question(Category.FILMS, Category.FILMS.prompt, it, clue = consonants(it)) }
+        Category.QUEBEC -> quebecFilms.map { Question(Category.QUEBEC, Category.QUEBEC.prompt, it.france, clue = it.quebec) }
+        Category.ACTORS -> actors.map { Question(Category.ACTORS, Category.ACTORS.prompt, it.name, items = it.films) }
         Category.FLAGS -> countries.map { Question(Category.FLAGS, Category.FLAGS.prompt, it.name, image = "/img/flags/${it.code}.svg") }
         Category.SHAPES -> countries.filter { it.hasShape }
             .map { Question(Category.SHAPES, Category.SHAPES.prompt, it.name, image = "/img/shapes/${it.code}.svg") }
-        Category.BLINDTEST -> songs.take(MAX_BLINDTEST)
+        Category.FRAMES -> online.frames.map { Question(Category.FRAMES, Category.FRAMES.prompt, it.title, frames = it.images) }
+        Category.CLIPS -> online.clips.map { Question(Category.CLIPS, Category.CLIPS.prompt, it.title, video = it.video) }
+        Category.BLINDTEST -> online.songs.take(MAX_BLINDTEST)
             .map { Question(Category.BLINDTEST, Category.BLINDTEST.prompt, "${it.title} — ${it.artist}", trackId = it.id) }
     }
 
     private const val MAX_BLINDTEST = 50
+    private const val MAX_QUESTIONS_ONLINE = 50
 
     private fun q(text: String, answer: String) = Question(Category.CULTURE, text, answer)
 
@@ -88,7 +124,6 @@ object QuestionBank {
         q("Quel est le plus grand océan du monde ?", "L'océan Pacifique"),
         q("Quel élément chimique a pour symbole « Fe » ?", "Le fer"),
         q("Qui a écrit « Les Misérables » ?", "Victor Hugo"),
-        q("Combien de joueurs une équipe de rugby à XV aligne-t-elle sur le terrain ?", "15"),
         q("Quelle planète est surnommée la planète rouge ?", "Mars"),
         q("Dans quel pays se trouve le Machu Picchu ?", "Le Pérou"),
         q("Quel est l'os le plus long du corps humain ?", "Le fémur"),

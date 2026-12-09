@@ -232,7 +232,7 @@ private fun LobbyScreen(state: GameState, game: QuizGame, launch: QuizViewModel.
             Text(launch.error, color = QuizColors.Bad, modifier = Modifier.padding(bottom = 8.dp))
         }
         BigButton(
-            if (launch.loading) "Chargement des musiques…" else "Lancer la partie",
+            if (launch.loading) "Chargement en ligne…" else "Lancer la partie",
             enabled = state.players.isNotEmpty() && !launch.loading,
             onClick = onStart,
         )
@@ -255,7 +255,10 @@ private fun GameScreen(state: GameState, game: QuizGame) {
         Spacer(Modifier.height(8.dp))
         if (!question?.text.isNullOrBlank()) Text(question?.text.orEmpty(), fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
         question?.clue?.let { Text(it, fontSize = 30.sp, fontWeight = FontWeight.Black, color = QuizColors.Accent, letterSpacing = 3.sp) }
+        question?.items?.forEach { Text("• $it", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = QuizColors.Accent) }
         if (question?.image != null) Text("🖼️ L'image est affichée sur la TV", color = QuizColors.Muted)
+        if (question?.frames?.isNotEmpty() == true) Text("🎞️ Les images s'affichent une à une sur la TV", color = QuizColors.Muted)
+        if (question?.video != null) Text("📽️ L'extrait joue sur la TV", color = QuizColors.Muted)
         if (question?.category == Category.BLINDTEST) {
             Text(if (state.audioUrl == null) "🎵 Chargement de l'extrait…" else "🎵 L'extrait joue sur la TV", color = QuizColors.Muted)
         }

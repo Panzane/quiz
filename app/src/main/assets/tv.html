@@ -37,10 +37,25 @@
   .timer.urgent .text { color:var(--buzz); }
   #game .text { font-size:4.2vw; font-weight:800; line-height:1.2; margin-top:2vh; }
   #game .cat { font-size:1.8vw; font-weight:800; color:var(--accent); text-transform:uppercase; letter-spacing:.06em; margin-top:3vh; }
-  #game .clue { font-size:6vw; font-weight:900; color:var(--accent); letter-spacing:.15em; line-height:1.25; margin-top:3vh; word-break:break-all; }
+  #game .clue { font-size:6vw; font-weight:900; color:var(--accent); letter-spacing:.15em; line-height:1.25; margin-top:3vh; overflow-wrap:anywhere; }
+  #game .items { list-style:none; margin:3vh 0 0; padding:0; display:grid; grid-template-columns:1fr 1fr; gap:2vh 2vw; }
+  #game .items li { background:var(--surface); border-radius:1.5vw; padding:2vh 2vw; font-size:3vw; font-weight:800; color:var(--accent); }
   #game .media { flex:1; min-height:0; display:flex; align-items:center; justify-content:center; padding:2vh 0; }
   #game .media.has-img { min-height:30vh; }
   #game .media img { max-width:100%; max-height:100%; object-fit:contain; }
+  #game .media.has-frames { min-height:40vh; }
+  .frames { display:flex; gap:1.5vw; width:100%; height:100%; align-items:center; }
+  .frames div { flex:1; aspect-ratio:16/9; max-height:100%; border-radius:1vw; background:var(--surface) center/cover no-repeat;
+    display:flex; align-items:center; justify-content:center; font-size:5vw; font-weight:900; color:var(--muted); }
+  .frames div.shown { animation:pop .35s ease-out; box-shadow:0 1vh 4vh rgba(0,0,0,.5); }
+  /* Extrait de film : vidéo YouTube dans un cadre. L'iframe déborde en haut et en bas du cadre
+     pour masquer le titre de la vidéo et le logo YouTube ; elle ne reçoit aucun clic. */
+  #game .media.clip { min-height:40vh; }
+  .frame { position:relative; height:100%; max-width:100%; aspect-ratio:16/9; border-radius:1.5vw; overflow:hidden;
+    background:#000; border:.4vw solid var(--surface); box-shadow:0 1vh 4vh rgba(0,0,0,.5); }
+  .frame iframe { position:absolute; left:0; top:-20%; width:100%; height:140%; border:0; pointer-events:none; }
+  .frame .cover { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center;
+    background:var(--surface); color:var(--muted); font-size:3vw; font-weight:800; }
   #game .media img.flag { box-shadow:0 1vh 4vh rgba(0,0,0,.5); border-radius:.6vw; }
   .note { font-size:9vw; animation:pulse 1.2s ease-in-out infinite; }
   #sound { position:fixed; top:2vh; left:50%; transform:translateX(-50%); background:var(--buzz); color:#fff; font-size:1.8vw;
@@ -95,7 +110,9 @@
   <div class="cat" id="qCat"></div>
   <div class="text" id="qText"></div>
   <div class="clue" id="qClue"></div>
+  <ul class="items hidden" id="qItems"></ul>
   <div class="media" id="media"></div>
+  <div class="media clip hidden" id="clip"><div class="frame"><div id="yt"></div><div class="cover" id="clipCover"></div></div></div>
   <div class="bottom">
     <div class="answer hidden" id="answer"><div class="label">Réponse</div><div class="value" id="answerValue"></div></div>
     <div class="banner" id="banner"></div>
@@ -110,7 +127,7 @@
   <ol id="podium"></ol>
 </section>
 
-<div id="sound">🔊 Appuyez sur OK (ou cliquez) pour activer le son du blindtest</div>
+<div id="sound" class="hidden">🔊 Appuyez sur OK (ou cliquez) pour activer le son</div>
 <audio id="player" preload="auto" loop></audio>
 <div id="overlay">Connexion au téléphone hôte…</div>
 
@@ -125,6 +142,7 @@ $('qr').src = '/qr.svg';
 
 // Chrono : défile localement à partir du temps restant envoyé par l'hôte
 let timer = null;
+let frames = null; // images du film en cours (catégorie « Film en 3 images »)
 function setTimer(t) {
   $('timer').style.visibility = t ? 'visible' : 'hidden';
   timer = t ? { total: t.totalMs, running: t.running, left: t.leftMs, endsAt: performance.now() + t.leftMs } : null;
@@ -136,6 +154,7 @@ function setTimer(t) {
     $('timerText').textContent = Math.ceil(left / 1000) + (timer.running ? '' : ' ⏸');
     $('timer').classList.toggle('urgent', left <= 5000);
   }
+  drawFrames();
   requestAnimationFrame(drawTimer);
 })();
 
@@ -143,33 +162,121 @@ function setTimer(t) {
 function renderMedia(v) {
   const m = $('media');
   const blindtest = v.audio || (v.category || '').includes('Blindtest');
+  const urls = v.frames || [];
+  if (!urls.length) frames = null;
+  else if (!frames || frames.urls.join() !== urls.join()) { frames = { urls, shown: -1 }; preloadFrames(urls); }
+  if (frames) frames.all = v.phase === 'answer';
+  if (frames) { m.classList.add('has-frames'); m.classList.remove('has-img'); delete m.dataset.html; drawFrames(); return; }
+  m.classList.remove('has-frames');
   const html = v.image ? `<img src="${v.image}" class="${v.image.includes('/flags/') ? 'flag' : ''}" alt="">`
     : blindtest && v.phase !== 'answer' ? '<div class="note">🎵</div>' : '';
   m.classList.toggle('has-img', !!v.image);
   if (m.dataset.html !== html) { m.dataset.html = html; m.innerHTML = html; }
 }
 
-// Son du blindtest : les navigateurs exigent une première action (touche OK, clic) avant de jouer un son
-const player = $('player');
-let soundOk = false, audioKey = null;
-function unlockSound() {
-  if (soundOk) return;
-  soundOk = true;
-  $('sound').classList.add('hidden');
-  if (wantedAudio) renderAudio(wantedAudio);
+// Film en 3 images : une image de plus à chaque tiers du chrono, toutes visibles à la révélation
+function framesToShow() {
+  if (!frames) return 0;
+  if (frames.all || !timer) return frames.urls.length;
+  const left = timer.running ? Math.max(0, timer.endsAt - performance.now()) : timer.left;
+  const step = timer.total / frames.urls.length;
+  return Math.min(frames.urls.length, 1 + Math.floor((timer.total - left) / step));
 }
-['keydown', 'click', 'touchstart'].forEach(t => document.addEventListener(t, unlockSound));
-let wantedAudio = null;
+function drawFrames() {
+  const n = framesToShow();
+  if (!frames || n === frames.shown) return;
+  frames.shown = n;
+  $('media').innerHTML = '<div class="frames">' + frames.urls.map((u, i) => i < n
+    ? `<div class="shown" style="background-image:url('${encodeURI(u)}')"></div>` : `<div>${i + 1}</div>`).join('') + '</div>';
+}
+// Précharge les images pour qu'elles apparaissent sans délai
+function preloadFrames(urls) { urls.forEach(u => { const i = new Image(); i.src = u; }); }
+
+// Son du blindtest : les navigateurs peuvent exiger une première action (touche OK, clic) avant de jouer un son.
+// Le message n'apparaît que si la lecture a réellement été bloquée, et disparaît dès que le son joue.
+const player = $('player');
+let audioKey = null, wantedAudio = null;
+function showSoundHint(show) { $('sound').classList.toggle('hidden', !show); }
+['keydown', 'click', 'touchstart'].forEach(t => document.addEventListener(t, () => {
+  if (wantedAudio && wantedAudio.playing && player.paused) renderAudio(wantedAudio);
+  if (wantedVideo && wantedVideo.playing && yt && !videoPlaying()) yt.playVideo();
+}));
+player.addEventListener('playing', () => showSoundHint(false));
 function renderAudio(a) {
   wantedAudio = a;
-  if (!a) { player.pause(); audioKey = null; return; }
+  if (!a || !a.playing) {
+    player.pause();
+    showSoundHint(false);
+    if (!a) audioKey = null;
+    else if (audioKey !== a.key) { audioKey = a.key; player.src = a.url; }
+    return;
+  }
   if (audioKey !== a.key) { audioKey = a.key; player.src = a.url; }
-  if (!a.playing) { player.pause(); return; }
-  player.play().catch(() => {
-    // Lecture refusée : il faut d'abord une action sur la TV
-    soundOk = false;
-    $('sound').classList.remove('hidden');
+  if (!player.paused) return;
+  player.play().then(() => showSoundHint(false)).catch(e => {
+    // Seul un blocage d'autoplay nécessite une action sur la TV (pas les erreurs de chargement / interruptions)
+    if (e && e.name === 'NotAllowedError' && wantedAudio === a) showSoundHint(true);
   });
+}
+
+// Extrait de film : lecteur YouTube (chargé au premier extrait), en pause quand un joueur a la main.
+// Un cache recouvre la vidéo quand elle ne joue pas, pour cacher les suggestions et le titre affichés par YouTube.
+let yt = null, wantedVideo = null, videoKey = null, stallTimer = null;
+const videoPlaying = () => yt && yt.getPlayerState && yt.getPlayerState() === YT.PlayerState.PLAYING;
+function cover(text) {
+  $('clipCover').classList.toggle('hidden', text == null);
+  $('clipCover').textContent = text || '';
+}
+function loadYouTube() {
+  if (loadYouTube.started) return;
+  loadYouTube.started = true;
+  window.onYouTubeIframeAPIReady = () => {
+    const p = new YT.Player('yt', {
+      playerVars: { controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3, modestbranding: 1, rel: 0, playsinline: 1 },
+      events: {
+        onReady: () => { yt = p; videoKey = null; renderVideo(wantedVideo); },
+        onStateChange: e => {
+          if (e.data === YT.PlayerState.PLAYING) {
+            showSoundHint(false);
+            if (wantedVideo && wantedVideo.playing) cover(null); else p.pauseVideo();
+          } else if (e.data === YT.PlayerState.ENDED) cover('🎬 Fin de l\'extrait');
+        },
+        onError: () => cover('😕 Extrait indisponible'),
+      },
+    });
+  };
+  const s = document.createElement('script');
+  s.src = 'https://www.youtube.com/iframe_api';
+  s.onerror = () => cover('😕 Impossible de charger YouTube (internet sur la TV ?)');
+  document.head.appendChild(s);
+}
+function renderVideo(v) {
+  wantedVideo = v;
+  $('clip').classList.toggle('hidden', !v);
+  clearTimeout(stallTimer);
+  if (!v) {
+    if (yt) yt.stopVideo();
+    videoKey = null;
+    return;
+  }
+  loadYouTube();
+  if (!yt) { cover('Chargement de l\'extrait…'); return; }
+  if (videoKey !== v.key) {
+    videoKey = v.key;
+    cover('Chargement de l\'extrait…');
+    const opts = { videoId: v.youtubeId, startSeconds: v.start };
+    if (v.playing) yt.loadVideoById(opts); else yt.cueVideoById(opts);
+  } else if (v.playing) {
+    if (!videoPlaying()) yt.playVideo();
+  } else {
+    yt.pauseVideo();
+    cover('⏸');
+  }
+  // La TV peut refuser de lancer une vidéo avec le son tant qu'on n'a pas appuyé sur OK
+  if (v.playing) stallTimer = setTimeout(() => {
+    const st = yt.getPlayerState();
+    if (wantedVideo === v && st !== YT.PlayerState.PLAYING && st !== YT.PlayerState.BUFFERING && st !== YT.PlayerState.ENDED) showSoundHint(true);
+  }, 3000);
 }
 
 function connect() {
@@ -186,7 +293,7 @@ function connect() {
 function only(...ids) { ['lobby', 'game', 'scores', 'finished'].forEach(s => $(s).classList.toggle('hidden', !ids.includes(s))); }
 
 function render(v) {
-  if (v.phase === 'lobby' || v.phase === 'finished') renderAudio(null);
+  if (v.phase === 'lobby' || v.phase === 'finished') { renderAudio(null); renderVideo(null); }
   if (v.phase === 'lobby') {
     only('lobby');
     $('chips').innerHTML = v.players.map(p => `<span class="chip ${p.connected ? '' : 'off'}">${esc(p.name)}</span>`).join('');
@@ -204,8 +311,13 @@ function render(v) {
   // À la révélation, la consigne laisse la place à l'image ou à l'indice
   $('qText').classList.toggle('hidden', v.phase === 'answer' && !!(v.image || v.clue));
   $('qClue').textContent = v.clue || '';
+  const items = v.items || [];
+  $('qItems').classList.toggle('hidden', !items.length);
+  $('qItems').innerHTML = items.map(t => `<li>${esc(t)}</li>`).join('');
   renderMedia(v);
+  $('media').classList.toggle('hidden', !!v.video);
   renderAudio(v.audio);
+  renderVideo(v.video || null);
   setTimer(v.phase === 'question' ? v.timer : null);
   $('answer').classList.toggle('hidden', !v.answer);
   $('answerValue').textContent = v.answer || '';
