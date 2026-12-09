@@ -6,6 +6,7 @@ import com.panzane.quiz.net.QuizServer
 import com.panzane.quiz.net.RankEntry
 import com.panzane.quiz.net.TimerView
 import com.panzane.quiz.net.AudioView
+import com.panzane.quiz.net.VideoView
 import com.panzane.quiz.net.TvPlayer
 import com.panzane.quiz.net.TvView
 import kotlinx.coroutines.CoroutineScope
@@ -176,12 +177,12 @@ class QuizGame(
 
     fun setTimerSeconds(seconds: Int) = update { it.copy(timerSeconds = seconds.coerceIn(MIN_TIMER, MAX_TIMER)) }
 
-    /** Lance la partie ; [songs] : morceaux du thème de blindtest, déjà chargés (vide sans blindtest). */
-    fun start(songs: List<Song>) {
+    /** Lance la partie avec les contenus en ligne déjà chargés (musiques, images et extraits de films). */
+    fun start(online: Online) {
         val now = nowMillis()
-        songs.forEach { previews[it.id] = it.preview to now }
+        online.songs.forEach { previews[it.id] = it.preview to now }
         update { s ->
-            val questions = QuestionBank.draw(s.categories, s.questionCount, songs)
+            val questions = QuestionBank.draw(s.categories, s.questionCount, online)
             if (s.players.isEmpty() || questions.isEmpty()) return@update s
             startQuestion(s.copy(players = s.players.map { it.copy(score = 0) }, questions = questions), index = 0)
         }
@@ -386,6 +387,7 @@ class QuizGame(
         question = s.question?.text?.takeIf { s.stage in PLAYING },
         category = s.question?.category?.let { "${it.emoji} ${it.label}" }?.takeIf { s.stage in PLAYING },
         clue = s.question?.clue?.takeIf { s.stage in PLAYING },
+        items = s.question?.items?.takeIf { s.stage in PLAYING }.orEmpty(),
         image = s.question?.image?.takeIf { s.stage in PLAYING },
         canBuzz = s.stage == Stage.OPEN && p.id !in s.lockedOut,
         buzzerName = s.player(s.buzzerId)?.name?.takeIf { s.stage == Stage.BUZZED },
@@ -406,7 +408,13 @@ class QuizGame(
         question = s.question?.text?.takeIf { s.stage in PLAYING },
         category = s.question?.category?.let { "${it.emoji} ${it.label}" }?.takeIf { s.stage in PLAYING },
         clue = s.question?.clue?.takeIf { s.stage in PLAYING },
+        items = s.question?.items?.takeIf { s.stage in PLAYING }.orEmpty(),
         image = s.question?.image?.takeIf { s.stage in PLAYING },
+        frames = s.question?.frames?.takeIf { s.stage in PLAYING }.orEmpty(),
+        // L'extrait se met en pause quand un joueur a la main et continue pendant la révélation
+        video = s.question?.video?.takeIf { s.stage in PLAYING }?.let {
+            VideoView(youtubeId = it.youtubeId, start = it.start, key = s.index, playing = s.stage == Stage.OPEN || s.stage == Stage.ANSWER)
+        },
         // La musique joue sur la TV, se tait quand un joueur a la main et continue pendant la révélation
         audio = s.audioUrl?.takeIf { s.stage in PLAYING }
             ?.let { AudioView(url = it, key = s.index, playing = s.stage == Stage.OPEN || s.stage == Stage.ANSWER) },

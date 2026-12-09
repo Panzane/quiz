@@ -4,11 +4,13 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.panzane.quiz.data.Deezer
+import com.panzane.quiz.data.Tmdb
 import com.panzane.quiz.data.blindtestThemes
 import com.panzane.quiz.net.QuizHostService
 import com.panzane.quiz.net.QuizServer
 import com.panzane.quiz.net.localIpv4Address
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -32,23 +34,39 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) { startServer() }
     }
 
-    /** Lance la partie, après avoir chargé les musiques si le blindtest est au programme. */
+    /** Lance la partie, après avoir chargé en ligne les musiques, images et extraits de films des catégories cochées. */
     fun startGame() {
         if (_launch.value.loading) return
         val s = state.value
-        if (Category.BLINDTEST !in s.categories) {
-            game.start(emptyList())
+        val needSongs = Category.BLINDTEST in s.categories
+        val needFrames = Category.FRAMES in s.categories
+        val needClips = Category.CLIPS in s.categories
+        if (!needSongs && !needFrames && !needClips) {
+            game.start(Online())
+            return
+        }
+        if ((needFrames || needClips) && !Tmdb.hasKey) {
+            _launch.value = Launch(error = "Les catégories de films en ligne ne sont pas disponibles dans cette version de l'appli (clé TMDB absente). Décoche-les.")
             return
         }
         _launch.value = Launch(loading = true)
         viewModelScope.launch {
-            val songs = runCatching { Deezer.songs(blindtestThemes[s.themeIndex]) }.getOrNull()
-            if (songs.isNullOrEmpty()) {
-                _launch.value = Launch(error = "Impossible de charger les musiques du blindtest. Vérifie la connexion internet du téléphone, ou décoche le blindtest.")
-            } else {
-                _launch.value = Launch()
-                game.start(songs)
+            val songsJob = async { if (needSongs) runCatching { Deezer.songs(blindtestThemes[s.themeIndex]) }.getOrNull() else emptyList() }
+            val framesJob = async { if (needFrames) runCatching { Tmdb.films(s.questionCount) }.getOrNull() else emptyList() }
+            val clipsJob = async { if (needClips) runCatching { Tmdb.clips(s.questionCount) }.getOrNull() else emptyList() }
+            val songs = songsJob.await()
+            val frames = framesJob.await()
+            val clips = clipsJob.await()
+            _launch.value = when {
+                songs.isNullOrEmpty() && needSongs ->
+                    Launch(error = "Impossible de charger les musiques du blindtest. Vérifie la connexion internet du téléphone, ou décoche le blindtest.")
+                frames.isNullOrEmpty() && needFrames ->
+                    Launch(error = "Impossible de charger les images de films. Vérifie la connexion internet du téléphone, ou décoche « Film en 3 images ».")
+                clips.isNullOrEmpty() && needClips ->
+                    Launch(error = "Impossible de charger les extraits de films. Vérifie la connexion internet du téléphone, ou décoche « Extrait de film ».")
+                else -> Launch()
             }
+            if (_launch.value.error == null) game.start(Online(songs.orEmpty(), frames.orEmpty(), clips.orEmpty()))
         }
     }
 

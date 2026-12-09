@@ -63,6 +63,10 @@ enum class Phase {
 @Serializable
 data class AudioView(val url: String, val key: Int, val playing: Boolean)
 
+/** Extrait de film (vidéo YouTube) joué par la TV ; [key] change à chaque question. */
+@Serializable
+data class VideoView(val youtubeId: String, val start: Int, val key: Int, val playing: Boolean)
+
 /** Chrono de la question : la page le fait défiler elle-même à partir de [leftMs] quand [running]. */
 @Serializable
 data class TimerView(val totalMs: Long, val leftMs: Long, val running: Boolean)
@@ -84,6 +88,8 @@ data class PlayerView(
     val category: String? = null,
     /** Indice affiché en grand (titre en consonnes). */
     val clue: String? = null,
+    /** Liste affichée sous la consigne (films d'une filmographie). */
+    val items: List<String> = emptyList(),
     /** Image servie par le téléphone hôte (drapeau, forme de pays). */
     val image: String? = null,
     val canBuzz: Boolean = false,
@@ -115,8 +121,12 @@ data class TvView(
     val question: String? = null,
     val category: String? = null,
     val clue: String? = null,
+    val items: List<String> = emptyList(),
     val image: String? = null,
+    /** Images d'un film (catégorie « Film en 3 images »), dévoilées une à une au fil du chrono. */
+    val frames: List<String> = emptyList(),
     val audio: AudioView? = null,
+    val video: VideoView? = null,
     val buzzerName: String? = null,
     val lockedOut: List<String> = emptyList(),
     val answer: String? = null,

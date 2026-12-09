@@ -16,6 +16,8 @@ android {
         targetSdk = 35
         versionCode = 5
         versionName = "0.3.1"
+        // Clé TMDB (catégorie « Film en 3 images »), hors du dépôt, dans ~/.gradle/gradle.properties
+        buildConfigField("String", "TMDB_API_KEY", "\"${providers.gradleProperty("TMDB_API_KEY").orNull ?: ""}\"")
     }
 
     // Clé de signature hors du dépôt, dans ~/.gradle/gradle.properties
@@ -48,6 +50,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
