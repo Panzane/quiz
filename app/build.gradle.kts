@@ -14,8 +14,8 @@ android {
         // Fonctionne d'Android 8 jusqu'aux versions récentes (Android 17 compris)
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.3.1"
+        versionCode = 6
+        versionName = "0.3.2"
         // Clé TMDB (catégorie « Film en 3 images »), hors du dépôt, dans ~/.gradle/gradle.properties
         buildConfigField("String", "TMDB_API_KEY", "\"${providers.gradleProperty("TMDB_API_KEY").orNull ?: ""}\"")
     }

@@ -52,22 +52,31 @@ object Tmdb {
     suspend fun clips(count: Int): List<FilmClip> = pick(count) { clip(it) }
 
     /** Films connus mélangés, puis [build] sur les premiers jusqu'à en avoir [count] (certains films n'ont pas ce qu'il faut). */
-    private suspend fun <T> pick(count: Int, build: (Movie) -> T?): List<T> = withContext(Dispatchers.IO) {
+    private suspend fun <T : Any> pick(count: Int, build: (Movie) -> T?): List<T> {
         check(hasKey) { "Clé TMDB absente" }
-        // Les films les plus notés (donc les plus connus), plus une part de films français,
-        // limités à « tous publics » et « -12 ans » pour écarter le cinéma d'auteur trop cru
-        val lists = (1..5).map { "/discover/movie?language=fr-FR&sort_by=vote_count.desc&page=$it" } +
-            (1..2).map { "/discover/movie?language=fr-FR&sort_by=vote_count.desc&with_original_language=fr" +
-                "&certification_country=FR&certification.lte=12&page=$it" }
-        val movies = coroutineScope { lists.map { async { json.decodeFromString(Movies.serializer(), get(it)).results } }.awaitAll() }
-            .flatten().filter { it.title.isNotBlank() }.distinctBy { it.id }.shuffled()
+        val movies = withContext(Dispatchers.IO) { knownMovies() }
         val picked = mutableListOf<T>()
         // Par lots, pour ne pas multiplier les requêtes inutiles
         for (batch in movies.chunked(count + 5)) {
-            picked += coroutineScope { batch.map { m -> async { runCatching { build(m) }.getOrNull() } }.awaitAll() }.filterNotNull()
+            val built: List<T?> = withContext(Dispatchers.IO) {
+                batch.map { m -> async { runCatching { build(m) }.getOrNull() } }.awaitAll()
+            }
+            picked.addAll(built.filterNotNull())
             if (picked.size >= count) break
         }
-        picked.take(count)
+        return picked.take(count)
+    }
+
+    /**
+     * Les films les plus notés (donc les plus connus), plus une part de films français,
+     * limités à « tous publics » et « -12 ans » pour écarter le cinéma d'auteur trop cru. Mélangés.
+     */
+    private suspend fun knownMovies(): List<Movie> = coroutineScope {
+        val lists = (1..5).map { "/discover/movie?language=fr-FR&sort_by=vote_count.desc&page=$it" } +
+            (1..2).map { "/discover/movie?language=fr-FR&sort_by=vote_count.desc&with_original_language=fr" +
+                "&certification_country=FR&certification.lte=12&page=$it" }
+        lists.map { async { json.decodeFromString(Movies.serializer(), get(it)).results } }.awaitAll()
+            .flatten().filter { it.title.isNotBlank() }.distinctBy { it.id }.shuffled()
     }
 
     /**
@@ -77,9 +86,8 @@ object Tmdb {
     private fun clip(m: Movie): FilmClip? {
         val videos = json.decodeFromString(Videos.serializer(), get("/movie/${m.id}/videos?include_video_language=fr,en,null")).results
             .filter { it.site == "YouTube" && it.key.isNotBlank() && it.type in setOf("Clip", "Trailer", "Teaser") }
-        fun rank(v: VideoInfo) = (if (v.iso_639_1 == "fr") 0 else 2) + (if (v.type == "Clip") 0 else 1)
         // Au hasard parmi les mieux classées, en évitant celles qui ne peuvent pas être intégrées
-        val video = videos.shuffled().sortedBy(::rank).take(4).firstOrNull { embeddable(it.key) } ?: return null
+        val video = videos.shuffled().sortedBy { (if (it.iso_639_1 == "fr") 0 else 2) + (if (it.type == "Clip") 0 else 1) }.take(4).firstOrNull { embeddable(it.key) } ?: return null
         // Les bandes-annonces commencent souvent par des logos : on saute le début
         return FilmClip(m.title, Video(video.key, start = if (video.type == "Clip") 0 else 15))
     }
