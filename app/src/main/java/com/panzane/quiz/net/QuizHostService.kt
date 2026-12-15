@@ -50,7 +50,7 @@ class QuizHostService : Service() {
             PendingIntent.FLAG_IMMUTABLE,
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle("Partie en cours")
             .setContentText("La TV et les buzzers restent connectés à ce téléphone.")
             .setContentIntent(openApp)
