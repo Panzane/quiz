@@ -36,7 +36,7 @@ Les films en ligne sont tirés des films les plus connus sur TMDB, plus des film
 2. Chaque question s'affiche sur la TV et les téléphones, et le chrono démarre. Le MJ voit la réponse attendue sur son téléphone.
 3. Le premier qui buzze a la main et répond à l'oral : le chrono se met en pause.
    - **Juste** : +1 point, la réponse s'affiche sur la TV et la question suivante arrive après 5 s.
-   - **Faux** : le joueur est bloqué pour cette question et le chrono repart là où il s'était arrêté.
+   - **Faux** : le joueur ne peut plus buzzer pendant 5 s et le chrono repart là où il s'était arrêté.
 4. Si le chrono arrive à zéro (ou si le MJ passe la question), la réponse s'affiche et on passe à la suite.
    Classement final à la fin.
 

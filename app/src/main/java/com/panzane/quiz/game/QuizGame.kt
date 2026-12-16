@@ -54,7 +54,8 @@ data class GameState(
     val questions: List<Question> = emptyList(),
     val index: Int = 0,
     val buzzerId: Int? = null,
-    val lockedOut: Set<Int> = emptySet(),
+    /** Joueurs bloqués après une mauvaise réponse -> fin du blocage ([nowMillis]). Retirés à l'expiration. */
+    val lockedUntil: Map<Int, Long> = emptyMap(),
     val foundById: Int? = null,
     /** Fin du chrono ([nowMillis]) quand il tourne ; null quand il est en pause ou arrêté. */
     val timerEndsAt: Long? = null,
@@ -97,6 +98,8 @@ class QuizGame(
     private var buzzWindow: Job? = null
     private var timerJob: Job? = null
     private var advanceJob: Job? = null
+    /** Fin programmée du blocage de chaque joueur. */
+    private val unlockJobs = mutableMapOf<Int, Job>()
     /** Liens d'extraits déjà obtenus : morceau -> (lien, instant d'obtention). */
     private val previews = java.util.concurrent.ConcurrentHashMap<Long, Pair<String, Long>>()
 
@@ -199,16 +202,18 @@ class QuizGame(
         )
     }
 
-    /** Mauvaise réponse : le joueur est bloqué pour cette question et le chrono repart. */
+    /** Mauvaise réponse : le joueur ne peut plus buzzer pendant [WRONG_LOCK_MS] et le chrono repart. */
     fun markWrong() = update { s ->
         val id = s.buzzerId
         if (s.stage != Stage.BUZZED || id == null) return@update s
-        val locked = s.lockedOut + id
-        if (s.players.all { it.id in locked }) {
-            s.copy(stage = Stage.ANSWER, buzzerId = null, lockedOut = locked, foundById = null)
-        } else {
-            s.copy(stage = Stage.OPEN, buzzerId = null, lockedOut = locked, timerEndsAt = nowMillis() + s.timerLeftMs)
+        val now = nowMillis()
+        unlockJobs.remove(id)?.cancel()
+        unlockJobs[id] = scope.launch {
+            delay(WRONG_LOCK_MS)
+            update { it.copy(lockedUntil = it.lockedUntil - id) }
         }
+        s.copy(stage = Stage.OPEN, buzzerId = null, lockedUntil = s.lockedUntil + (id to now + WRONG_LOCK_MS),
+            timerEndsAt = now + s.timerLeftMs)
     }
 
     /** Arrête la question sans gagnant et révèle la réponse. */
@@ -225,7 +230,7 @@ class QuizGame(
     /** Retour au salon avec les mêmes joueurs, pour une nouvelle partie. */
     fun backToLobby() = update { s ->
         s.copy(stage = Stage.LOBBY, players = s.players.map { it.copy(score = 0) }, questions = emptyList(), index = 0,
-            buzzerId = null, lockedOut = emptySet(), foundById = null, timerEndsAt = null, timeUp = false)
+            buzzerId = null, lockedUntil = emptyMap(), foundById = null, timerEndsAt = null, timeUp = false)
     }
 
     fun kick(playerId: Int) {
@@ -233,7 +238,7 @@ class QuizGame(
         update { s ->
             val p = s.player(playerId) ?: return@update s
             token = p.token
-            val rest = s.copy(players = s.players - p, lockedOut = s.lockedOut - playerId)
+            val rest = s.copy(players = s.players - p, lockedUntil = s.lockedUntil - playerId)
             if (s.stage == Stage.BUZZED && s.buzzerId == playerId) {
                 // Il avait la main : le chrono repart pour les autres
                 rest.copy(stage = Stage.OPEN, buzzerId = null, timerEndsAt = nowMillis() + s.timerLeftMs)
@@ -249,6 +254,8 @@ class QuizGame(
     }
 
     private fun startQuestion(s: GameState, index: Int): GameState {
+        unlockJobs.values.forEach { it.cancel() }
+        unlockJobs.clear()
         val total = s.timerSeconds * 1000L
         val trackId = s.questions.getOrNull(index)?.trackId
         val audio = trackId?.let { freshPreview(it) }
@@ -262,7 +269,7 @@ class QuizGame(
             stage = Stage.OPEN,
             index = index,
             buzzerId = null,
-            lockedOut = emptySet(),
+            lockedUntil = emptyMap(),
             foundById = null,
             timeUp = false,
             timerLeftMs = total,
@@ -320,7 +327,7 @@ class QuizGame(
         val s = _state.value
         if (s.stage != Stage.OPEN) return
         val player = s.players.firstOrNull { it.token == token } ?: return
-        if (player.id in s.lockedOut || player.id in pendingBuzzes) return
+        if (player.id in s.lockedUntil || player.id in pendingBuzzes) return
         // Instant estimé de l'appui : on retire le délai réseau propre à ce téléphone
         val pressedAt = nowMillis() - oneWayMillis
         val endsAt = s.timerEndsAt
@@ -389,10 +396,11 @@ class QuizGame(
         clue = s.question?.clue?.takeIf { s.stage in PLAYING },
         items = s.question?.items?.takeIf { s.stage in PLAYING }.orEmpty(),
         image = s.question?.image?.takeIf { s.stage in PLAYING },
-        canBuzz = s.stage == Stage.OPEN && p.id !in s.lockedOut,
+        canBuzz = s.stage == Stage.OPEN && p.id !in s.lockedUntil,
         buzzerName = s.player(s.buzzerId)?.name?.takeIf { s.stage == Stage.BUZZED },
         youBuzzed = s.stage == Stage.BUZZED && s.buzzerId == p.id,
-        lockedOut = p.id in s.lockedOut,
+        lockedOut = p.id in s.lockedUntil,
+        lockedMs = s.lockedUntil[p.id]?.let { (it - nowMillis()).coerceAtLeast(0) } ?: 0,
         answer = answerOf(s),
         foundBy = s.player(s.foundById)?.name,
         timeUp = s.timeUp,
@@ -419,7 +427,7 @@ class QuizGame(
         audio = s.audioUrl?.takeIf { s.stage in PLAYING }
             ?.let { AudioView(url = it, key = s.index, playing = s.stage == Stage.OPEN || s.stage == Stage.ANSWER) },
         buzzerName = s.player(s.buzzerId)?.name?.takeIf { s.stage == Stage.BUZZED },
-        lockedOut = s.players.filter { it.id in s.lockedOut }.map { it.name },
+        lockedOut = s.players.filter { it.id in s.lockedUntil }.map { it.name },
         answer = answerOf(s),
         foundBy = s.player(s.foundById)?.name,
         timeUp = s.timeUp,
@@ -437,6 +445,8 @@ class QuizGame(
         const val TIMER_STEP = 5
         /** Durée d'affichage de la réponse avant la question suivante. */
         const val ANSWER_DELAY_MS = 5_000L
+        /** Durée pendant laquelle un joueur ne peut plus buzzer après une mauvaise réponse. */
+        const val WRONG_LOCK_MS = 5_000L
         private const val MAX_NAME_LENGTH = 16
         /** Délai pendant lequel des buzz quasi simultanés sont départagés selon le délai réseau de chacun. */
         private const val BUZZ_WINDOW_MS = 150L

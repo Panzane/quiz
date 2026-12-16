@@ -63,6 +63,24 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.semantics.Role
 import com.panzane.quiz.game.nowMillis
 
 @Composable
@@ -127,24 +145,25 @@ private fun SetupScreen(onCreate: (Settings) -> Unit) {
 @Composable
 private fun SettingsCard(settings: Settings, onChange: (Settings) -> Unit) {
     InfoCard {
-        Text("Catégories", fontSize = 17.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(6.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Category.entries.forEach { c ->
-                val on = c in settings.categories
-                FilterChip(
-                    selected = on,
-                    onClick = {
-                        val next = if (on) settings.categories - c else settings.categories + c
-                        if (next.isNotEmpty()) onChange(settings.copy(categories = next))
-                    },
-                    label = { Text("${c.emoji} ${c.label}") },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = QuizColors.Accent,
-                        selectedLabelColor = QuizColors.Background,
-                        labelColor = Color.White,
-                    ),
-                )
+        CategoriesHeader(
+            count = settings.categories.size,
+            onAll = { onChange(settings.copy(categories = Category.entries.toSet())) },
+            // Une partie demande au moins une catégorie : « Aucune » garde la première
+            onNone = { onChange(settings.copy(categories = setOf(Category.entries.first()))) },
+        )
+        Spacer(Modifier.height(8.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Category.entries.chunked(2).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { c ->
+                        val on = c in settings.categories
+                        CategoryTile(c, on, Modifier.weight(1f)) {
+                            val next = if (on) settings.categories - c else settings.categories + c
+                            if (next.isNotEmpty()) onChange(settings.copy(categories = next))
+                        }
+                    }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
             }
         }
         if (Category.BLINDTEST in settings.categories) {
@@ -181,6 +200,84 @@ private fun SettingsCard(settings: Settings, onChange: (Settings) -> Unit) {
             onPlus = { onChange(settings.copy(questionCount = (settings.questionCount + 1).coerceAtMost(QuizGame.MAX_QUESTIONS))) },
         )
     }
+}
+
+/** Titre « Catégories » avec le nombre choisi et les raccourcis Tout / Aucune. */
+@Composable
+private fun CategoriesHeader(count: Int, onAll: () -> Unit, onNone: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Catégories", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            "$count / ${Category.entries.size}",
+            color = QuizColors.Background, fontSize = 12.sp, fontWeight = FontWeight.Black,
+            modifier = Modifier.clip(CircleShape).background(QuizColors.Accent).padding(horizontal = 9.dp, vertical = 2.dp),
+        )
+        Spacer(Modifier.weight(1f))
+        TextButton(onClick = onAll) { Text("Tout", color = QuizColors.Accent, fontWeight = FontWeight.Bold) }
+        TextButton(onClick = onNone) { Text("Aucune", color = QuizColors.Muted, fontWeight = FontWeight.Bold) }
+    }
+}
+
+/** Tuile de catégorie : jaune avec un badge ✓ quand elle est choisie, sombre avec un emoji grisé sinon. */
+@Composable
+private fun CategoryTile(c: Category, on: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    Box(modifier) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 60.dp)
+                .clip(shape)
+                .background(if (on) QuizColors.Accent else TileOff)
+                .border(2.dp, if (on) QuizColors.Accent else TileOffBorder, shape)
+                .toggleable(value = on, role = Role.Checkbox, onValueChange = { onClick() })
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(c.emoji, fontSize = 24.sp, modifier = if (on) Modifier else Modifier.grayscale().alpha(0.45f))
+            Spacer(Modifier.width(10.dp))
+            Text(
+                c.label,
+                color = if (on) QuizColors.Background else QuizColors.Muted,
+                fontSize = 14.sp,
+                lineHeight = 17.sp,
+                fontWeight = if (on) FontWeight.ExtraBold else FontWeight.Medium,
+            )
+        }
+        if (on) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 6.dp, y = (-6).dp)
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(QuizColors.Background)
+                    .border(2.dp, QuizColors.Accent, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(Modifier.size(12.dp)) {
+                    val path = Path().apply {
+                        moveTo(size.width * 0.21f, size.height * 0.52f)
+                        lineTo(size.width * 0.40f, size.height * 0.71f)
+                        lineTo(size.width * 0.79f, size.height * 0.31f)
+                    }
+                    drawPath(path, QuizColors.Accent, style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                }
+            }
+        }
+    }
+}
+
+private val TileOff = Color(0xFF1A1638)
+private val TileOffBorder = Color(0xFF2E2858)
+
+/** Affiche le contenu en niveaux de gris. */
+private fun Modifier.grayscale() = drawWithContent {
+    val paint = Paint().apply { colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }) }
+    drawIntoCanvas { it.saveLayer(Rect(Offset.Zero, size), paint) }
+    drawContent()
+    drawIntoCanvas { it.restore() }
 }
 
 @Composable
@@ -276,8 +373,8 @@ private fun GameScreen(state: GameState, game: QuizGame) {
             when (state.stage) {
                 Stage.OPEN -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Buzzers ouverts", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = QuizColors.Muted)
-                    if (state.lockedOut.isNotEmpty()) {
-                        Text("Bloqués : " + state.players.filter { it.id in state.lockedOut }.joinToString { it.name },
+                    if (state.lockedUntil.isNotEmpty()) {
+                        Text("Bloqués : " + state.players.filter { it.id in state.lockedUntil }.joinToString { it.name },
                             color = QuizColors.Muted, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
                     }
                 }

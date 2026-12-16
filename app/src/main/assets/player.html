@@ -178,14 +178,26 @@ function render(v) {
   } else if (v.buzzerName) {
     st.textContent = `${v.buzzerName} a la main`; b.textContent = 'BUZZ';
   } else if (v.lockedOut) {
-    st.textContent = 'Raté ! Tu es bloqué pour cette question'; b.textContent = '🔒';
+    st.textContent = 'Raté !'; b.textContent = '🔒';
   } else {
     st.textContent = ''; b.textContent = 'BUZZ';
   }
+  setLock(v.phase === 'question' && v.lockedOut && !v.buzzerName ? v.lockedMs : 0);
   setTimer(v.phase === 'question' ? v.timer : null);
   $('qAnswer').classList.toggle('hidden', !v.answer);
   $('qAnswerValue').textContent = v.answer || '';
   if (v.youBuzzed && !(prev && prev.youBuzzed) && navigator.vibrate) navigator.vibrate([80, 60, 80]);
+}
+
+// Blocage après une mauvaise réponse : compte à rebours local jusqu'à ce que l'hôte rouvre le buzzer
+let lockEndsAt = 0, lockTimer = null;
+function setLock(ms) { lockEndsAt = ms > 0 ? performance.now() + ms : 0; drawLock(); }
+function drawLock() {
+  clearTimeout(lockTimer);
+  if (!lockEndsAt) return;
+  const s = Math.ceil((lockEndsAt - performance.now()) / 1000);
+  $('qStatus').textContent = s > 0 ? `Raté ! Tu peux rebuzzer dans ${s} s` : 'Raté !';
+  if (s > 0) lockTimer = setTimeout(drawLock, 200); else lockEndsAt = 0;
 }
 
 // Chrono : défile localement à partir du temps restant envoyé par l'hôte

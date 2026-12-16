@@ -96,8 +96,10 @@ data class PlayerView(
     /** Joueur qui a la main après un buzz. */
     val buzzerName: String? = null,
     val youBuzzed: Boolean = false,
-    /** Mauvaise réponse : bloqué jusqu'à la question suivante. */
+    /** Mauvaise réponse : bloqué quelques secondes. */
     val lockedOut: Boolean = false,
+    /** Temps de blocage restant. */
+    val lockedMs: Long = 0,
     /** Bonne réponse, une fois révélée. */
     val answer: String? = null,
     val foundBy: String? = null,
