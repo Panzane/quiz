@@ -24,6 +24,11 @@
   .chips { display:flex; flex-wrap:wrap; gap:1vw; margin-top:4vh; }
   .chip { background:var(--surface); padding:1vh 1.6vw; border-radius:99px; font-size:2.2vw; font-weight:700; }
   .chip.off { opacity:.4; }
+  /* Le navigateur bloque le son tant qu'on n'a pas appuyé sur la page : on demande cet appui une fois, dans le salon. */
+  #soundGate { margin-top:4vh; display:inline-block; border:0; border-radius:99px; padding:1.6vh 2.4vw; font:inherit;
+    font-size:2.2vw; font-weight:800; background:var(--buzz); color:#fff; cursor:pointer; animation:pulse 1.6s ease-in-out infinite; }
+  #soundGate.on { background:var(--good); color:var(--bg); animation:none; cursor:default; }
+  @keyframes pulse { 50% { transform:scale(1.05); } }
 
   /* Question */
   #game { flex:1; display:flex; flex-direction:column; min-width:0; }
@@ -97,6 +102,7 @@
     <h1>Panzane Quiz</h1>
     <p class="muted" style="font-size:2.6vw">Scannez le QR code avec votre téléphone pour rejoindre la partie</p>
     <div class="url" id="url"></div>
+    <button id="soundGate" autofocus>🔊 Appuyez sur OK pour activer le son</button>
     <div class="chips" id="chips"></div>
   </div>
   <div class="qr"><img id="qr" alt="QR code"></div>
@@ -197,9 +203,15 @@ function preloadFrames(urls) { urls.forEach(u => { const i = new Image(); i.src 
 const player = $('player');
 let audioKey = null, wantedAudio = null;
 function showSoundHint(show) { $('sound').classList.toggle('hidden', !show); }
+function soundUnlocked() {
+  $('soundGate').classList.add('on');
+  $('soundGate').textContent = '🔊 Son activé';
+}
+if (navigator.userActivation && navigator.userActivation.hasBeenActive) soundUnlocked();
 ['keydown', 'click', 'touchstart'].forEach(t => document.addEventListener(t, () => {
+  soundUnlocked();
   if (wantedAudio && wantedAudio.playing && player.paused) renderAudio(wantedAudio);
-  if (wantedVideo && wantedVideo.playing && yt && !videoPlaying()) yt.playVideo();
+  if (wantedVideo && wantedVideo.playing && yt) unmuteVideo();
 }));
 player.addEventListener('playing', () => showSoundHint(false));
 function renderAudio(a) {
@@ -221,7 +233,9 @@ function renderAudio(a) {
 
 // Extrait de film : lecteur YouTube (chargé au premier extrait), en pause quand un joueur a la main.
 // Un cache recouvre la vidéo quand elle ne joue pas, pour cacher les suggestions et le titre affichés par YouTube.
-let yt = null, wantedVideo = null, videoKey = null, stallTimer = null;
+// Sans action préalable sur la page, le navigateur bloque la vidéo avec le son (le lecteur reste figé, sans erreur) :
+// on la relance alors sans le son, avec le message « Appuyez sur OK », et le son revient au premier appui.
+let yt = null, wantedVideo = null, videoKey = null, stallTimer = null, videoMuted = false, unmuteTimer = null;
 const videoPlaying = () => yt && yt.getPlayerState && yt.getPlayerState() === YT.PlayerState.PLAYING;
 function cover(text) {
   $('clipCover').classList.toggle('hidden', text == null);
@@ -237,7 +251,7 @@ function loadYouTube() {
         onReady: () => { yt = p; videoKey = null; renderVideo(wantedVideo); },
         onStateChange: e => {
           if (e.data === YT.PlayerState.PLAYING) {
-            showSoundHint(false);
+            showSoundHint(videoMuted);
             if (wantedVideo && wantedVideo.playing) cover(null); else p.pauseVideo();
           } else if (e.data === YT.PlayerState.ENDED) cover('🎬 Fin de l\'extrait');
         },
@@ -254,6 +268,7 @@ function renderVideo(v) {
   wantedVideo = v;
   $('clip').classList.toggle('hidden', !v);
   clearTimeout(stallTimer);
+  if ((!v || !v.playing) && !(wantedAudio && wantedAudio.playing)) showSoundHint(false);
   if (!v) {
     if (yt) yt.stopVideo();
     videoKey = null;
@@ -272,11 +287,33 @@ function renderVideo(v) {
     yt.pauseVideo();
     cover('⏸');
   }
-  // La TV peut refuser de lancer une vidéo avec le son tant qu'on n'a pas appuyé sur OK
   if (v.playing) stallTimer = setTimeout(() => {
     const st = yt.getPlayerState();
-    if (wantedVideo === v && st !== YT.PlayerState.PLAYING && st !== YT.PlayerState.BUFFERING && st !== YT.PlayerState.ENDED) showSoundHint(true);
-  }, 3000);
+    if (wantedVideo !== v || st === YT.PlayerState.PLAYING || st === YT.PlayerState.BUFFERING || st === YT.PlayerState.ENDED) return;
+    videoMuted = true;
+    yt.mute();
+    yt.playVideo();
+    showSoundHint(true);
+  }, 2000);
+}
+// Après un appui (touche OK, clic) : remet le son. Si le navigateur refuse encore et met la vidéo en pause, on repasse sans le son.
+function unmuteVideo() {
+  if (!videoMuted) { if (!videoPlaying()) yt.playVideo(); return; }
+  videoMuted = false;
+  yt.unMute();
+  yt.playVideo();
+  clearTimeout(unmuteTimer);
+  unmuteTimer = setTimeout(() => {
+    const st = yt.getPlayerState();
+    if (!wantedVideo || !wantedVideo.playing || st === YT.PlayerState.PLAYING || st === YT.PlayerState.BUFFERING || st === YT.PlayerState.ENDED) {
+      showSoundHint(false);
+      return;
+    }
+    videoMuted = true;
+    yt.mute();
+    yt.playVideo();
+    showSoundHint(true);
+  }, 1500);
 }
 
 function connect() {

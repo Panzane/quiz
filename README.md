@@ -26,7 +26,7 @@ Le MJ coche les catégories de la partie ; les questions sont réparties entre e
   Thèmes : tubes du moment, années 80 à 2010, variété française, rap français, rock, Disney.
 
 Le blindtest et les catégories de films en ligne (3 images, extrait) nécessitent internet sur le téléphone hôte et la TV.
-Si la TV bloque le son, un message demande d'appuyer une fois sur OK sur la page TV.
+Les navigateurs bloquent le son tant qu'on n'a pas appuyé sur la page : dans le salon, la TV demande d'appuyer une fois sur OK, ce qui suffit pour toute la partie. Sans cet appui, les extraits vidéo démarrent sans le son et la TV rappelle d'appuyer sur OK.
 Les films en ligne sont tirés des films les plus connus sur TMDB, plus des films français « tous publics » ou « -12 ans ».
 
 ## Déroulement (buzzer libre)
